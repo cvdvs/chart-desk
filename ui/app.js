@@ -1929,7 +1929,7 @@ function tabCompat(pane, p) {
           h('p', { class: 'cross-title' }, `${nameB} in ${p.name}’s chart`), crossTable(m.cross.bInA),
           h('p', { class: 'cross-title' }, 'How long the birth times hold'), timingTable,
           h('p', { class: 'legend' }, `${m.cross.rule} ${m.timing.rule}`)),
-        h('div', { class: 'card', style: 'max-width:860px' }, h('h3', {}, 'Upapada and Darakaraka'),
+        h('div', { class: 'card spouse-card', style: 'max-width:860px' }, h('h3', {}, 'Upapada and Darakaraka'),
           markers(m.spouse.aOnB, p.name, nameB), markers(m.spouse.bOnA, nameB, p.name),
           h('p', { class: 'legend' }, m.spouse.rule)));
     };

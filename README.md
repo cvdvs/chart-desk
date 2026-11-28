@@ -60,8 +60,10 @@ app.
 |---|---|
 | ![The dashboard with the sky right now](docs/screenshots/dashboard.png) | ![The annual chart for one year, in dark mode](docs/screenshots/year.png) |
 | Dashboard, with every body's sign and how long it stays | The year: Varshaphal, its lagna and Muntha |
-| ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people, koota by koota](docs/screenshots/compatibility.png) |
+| ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people: where the Moons agree and rub, and how long each birth time holds](docs/screenshots/compatibility.png) |
 | Transits on a date, and Sade Sati | Compatibility: where the two Moons agree and rub, both ways round |
+| ![Each person's lagna, Moon and Venus in the other's chart, D1 and D9, in dark mode](docs/screenshots/compatibility-charts.png) | ![Jaimini's Upapada and Darakaraka checked between two people](docs/screenshots/compatibility-markers.png) |
+| Each in the other's chart, D1 and D9, and how long the birth times hold | Upapada and Darakaraka: one person's lagna or Moon on the other's markers |
 | ![The Vimshottari dasha timeline with the running periods open, in dark mode](docs/screenshots/dashas.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
 | Vimshottari dashas, the running chain open | Tropical: wheel, solar return, synastry |
 | ![A Human Design bodygraph, in dark mode](docs/screenshots/human-design.png) | ![The Matrix of Destiny octagram and its age ring with dates](docs/screenshots/matrix.png) |
