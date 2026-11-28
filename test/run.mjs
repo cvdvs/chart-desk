@@ -74,6 +74,14 @@ function close(a, b, tolArcmin, label) {
   for (const [k, v] of Object.entries(MX_FIX.points)) {
     ok(mx.points[k] === v, `matrix point ${k} (${mx.points[k]} vs ${v})`);
   }
+  const got = [mx.money.k1, mx.money.k2, mx.loveMoneyLine.a, mx.loveMoneyLine.mid, mx.loveMoneyLine.b].join('·');
+  const want = [...MX_FIX.moneyChain, ...MX_FIX.loveMoneyLine].join('·');
+  ok(got === want, `matrix money chain + love–money chord (${got} vs ${want})`);
+  const cg = ['NW', 'NE', 'SE', 'SW'].map((k) => `${mx.corners[k].outer}/${mx.corners[k].inner}`).join(' ');
+  const cw = ['NW', 'NE', 'SE', 'SW'].map((k) => MX_FIX.corners[k].join('/')).join(' ');
+  ok(cg === cw, `matrix corner chains (${cg} vs ${cw})`);
+  ok(mx.money.k1 === (((n) => { while (n > 22) n = [...String(n)].reduce((a, d) => a + +d, 0); return n; })(mx.points.NW + mx.points.NE + mx.points.SE + mx.points.SW)),
+    'matrix: the chain beside the center starts from the four ancestral corners summed');
 }
 
 // ————— 4 · panchanga vs the astro-seek reference (1 Jan 1970 Bucharest) —————
@@ -213,6 +221,22 @@ function dtIso(d) { return new Date(d).toISOString().slice(0, 10); }
   ok(seq.every((v, i) => i === 0 || v > seq[i - 1]), 'matrix ring: ages ascend clockwise from the 0y vertex');
   ok(seq[0] === 1 && seq[seq.length - 1] === 78.5, `matrix ring: spans 1y → 78.5y (${seq[0]} → ${seq[seq.length - 1]})`);
   ok(/>0y<\/text>/.test(svg) && /<text[^>]*font-size="10"[^>]*>70y<\/text>/.test(svg), 'matrix ring: decade marks present and enlarged');
+
+  // Octagram seats show the engine's values where the reference draws them:
+  // the chord carries its own three discs, the money chain sits beside the
+  // center, and orange marks C2/D2 (the chakra table's Svadhisthana rung)
+  const seat = (pt) => (svg.match(new RegExp(`<g data-pt="${pt}">.*?>([^<>]+)</text></g>`)) || [])[1];
+  const m = c.matrix;
+  const seats = {
+    'money-k1': m.money.k1, 'money-k2': m.money.k2,
+    'chord-a': m.loveMoneyLine.a, 'chord-mid': m.loveMoneyLine.mid, 'chord-b': m.loveMoneyLine.b,
+    'right-p2': m.chains.right.p2, 'right-p3': m.chains.right.p3, 'bottom-p2': m.chains.bottom.p2, 'bottom-p3': m.chains.bottom.p3,
+  };
+  const wrong = Object.entries(seats).filter(([pt, v]) => seat(pt) !== String(v)).map(([pt]) => pt);
+  ok(!wrong.length, `matrix octagram: all nine seats show their engine value (${wrong.join(', ') || 'ok'})`);
+  const orange = [...svg.matchAll(/<g data-pt="(\w+-p\d)"><circle[^>]*fill="#E67E22"/g)].map((x) => x[1]).sort().join(',');
+  ok(orange === 'bottom-p2,right-p2' && m.chakras[5].physics === m.chains.right.p2 && m.chakras[5].energy === m.chains.bottom.p2,
+    `matrix octagram: orange marks C2 and D2, the table's Svadhisthana values (${orange})`);
 
   // Bodygraph: every gate chipped, the four Variables drawn from real colors
   const hdsvg = hdGraphSVG(c.hd);
