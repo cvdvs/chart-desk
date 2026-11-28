@@ -131,6 +131,19 @@ a:hover { text-decoration: underline; }
 }
 .tabs button:hover { color: var(--ink); }
 .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs button.apart { margin-left: auto; }
+.subtabs { display: flex; gap: 2px; padding: 8px 0 0; overflow-x: auto; scrollbar-width: none; }
+.subtabs[hidden] { display: none; }
+.subtabs button {
+  border: none; background: none; padding: 5px 11px; border-radius: 6px;
+  color: var(--ink-2); white-space: nowrap; font-size: 13px;
+}
+.subtabs button:hover { color: var(--ink); }
+.subtabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tabs.more, .subtabs.more {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
 
 .pane { padding: 18px 0 0; }
 .grid2 { display: grid; grid-template-columns: minmax(300px, 460px) 1fr; gap: 22px; align-items: start; }

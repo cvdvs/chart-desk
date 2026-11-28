@@ -593,6 +593,10 @@ async function route() {
   if (m) {
     S.sel = m[1];
     S.tab = m[2] ?? 'vedic';
+    if (S.tab === 'vargas') {   // the Vargas tab moved inside the charts page
+      store.set('cd-varga', 'all'); S.tab = 'vedic';
+      history.replaceState(null, '', `#/p/${m[1]}/vedic`);
+    }
     renderSidebar();
     await showProfile(m[1]);
   } else {
@@ -1001,7 +1005,7 @@ async function showProfile(slug) {
   if (!fresh && S.mountedSlug === slug && S.cast && S.castSlug === slug
       && S.paneEl && S.paneEl.isConnected && S.tabsEl && S.tabsEl.isConnected) {
     S.forceFresh = null;
-    [...S.tabsEl.children].forEach((btn) => btn.classList.toggle('on', btn.dataset.tab === S.tab));
+    syncTabBar(S.tabsEl);
     scrollTabIntoView(S.tabsEl);
     renderTab(S.paneEl, p, S.cast);
     return;
@@ -1045,17 +1049,7 @@ async function showProfile(slug) {
     cast.meta.caveats.length ? h('p', { class: 'warnnote' }, '⚠ ' + cast.meta.caveats.join(' · ')) : null,
   );
 
-  const TABS = [
-    ['vedic', 'Vedic'], ['vargas', 'Vargas'], ['dashas', 'Dashas'],
-    ['year', 'Year'], ['transits', 'Transits'], ['compat', 'Compatibility'], ['tropical', 'Tropical'],
-    ['hd', 'Human Design'], ['matrix', 'Matrix'], ['export', 'Export'],
-  ];
-  const tabs = h('div', { class: 'tabs' },
-    TABS.map(([k, label]) => h('button', {
-      class: S.tab === k ? 'on' : '', 'data-tab': k,
-      onclick: () => { S.tab = k; location.hash = `#/p/${slug}/${k}`; },
-    }, label)),
-  );
+  const tabs = tabBar(slug);
   const pane = h('div', { class: 'pane' });
   main.replaceChildren(head, tabs, pane);
   S.mountedSlug = slug; S.paneEl = pane; S.tabsEl = tabs;   // so a tab switch can swap the pane only
@@ -1063,22 +1057,65 @@ async function showProfile(slug) {
   renderTab(pane, p, cast);
 }
 
-// Keep the active tab in view — the strip scrolls sideways on a phone. Measured
-// from rects, not offsetLeft (.tabs is statically positioned, so offsetLeft is
-// relative to the page, not the scroll box).
-function scrollTabIntoView(tabs) {
+// The tabs in two rows: the systems on top, and under Vedic the pages inside it
+// (the all-vargas table is the last pill on the Charts page). Compatibility and
+// Export sit apart on the right. Routes stay one key per page (#/p/<slug>/<tab>),
+// so every old link still lands.
+const TAB_GROUPS = [
+  { key: 'vedic', label: 'Vedic', tabs: [['vedic', 'Charts'], ['dashas', 'Dashas'], ['year', 'Year'], ['transits', 'Transits']] },
+  { key: 'tropical', label: 'Tropical', tabs: [['tropical']] },
+  { key: 'hd', label: 'Human Design', tabs: [['hd']] },
+  { key: 'matrix', label: 'Matrix', tabs: [['matrix']] },
+  { key: 'compat', label: 'Compatibility', tabs: [['compat']], apart: true },
+  { key: 'export', label: 'Export', tabs: [['export']] },
+];
+const groupOf = (tab) => TAB_GROUPS.find((g) => g.tabs.some(([k]) => k === tab)) ?? TAB_GROUPS[0];
+const lastInGroup = {};   // the page last open in each group, so a group click goes back to it
+
+function tabBar(slug) {
+  const go = (k) => { S.tab = k; location.hash = `#/p/${slug}/${k}`; };
+  const bar = h('div', { class: 'tabbar' },
+    h('div', { class: 'tabs' }, TAB_GROUPS.map((g) => h('button', {
+      class: g.apart ? 'apart' : '', 'data-group': g.key,
+      onclick: () => go(lastInGroup[g.key] ?? g.tabs[0][0]),
+    }, g.label))),
+    TAB_GROUPS.filter((g) => g.tabs.length > 1).map((g) => h('div', { class: 'subtabs', 'data-for': g.key },
+      g.tabs.map(([k, label]) => h('button', { 'data-tab': k, onclick: () => go(k) }, label)))));
+  bar.querySelectorAll('.tabs, .subtabs').forEach((row) => row.addEventListener('scroll', () => edgeFade(row), { passive: true }));
+  syncTabBar(bar);
+  return bar;
+}
+
+const edgeFade = (row) => row.classList.toggle('more', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+
+// flag the open group and page, and show only that group's row of pages
+function syncTabBar(bar) {
+  const g = groupOf(S.tab);
+  if (g.tabs.some(([k]) => k === S.tab)) lastInGroup[g.key] = S.tab;
+  bar.querySelectorAll('[data-group]').forEach((b) => b.classList.toggle('on', b.dataset.group === g.key));
+  bar.querySelectorAll('.subtabs').forEach((row) => { row.hidden = row.dataset.for !== g.key; });
+  bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+}
+
+// Keep the active tab in view — each row scrolls sideways on a phone. Measured
+// from rects, not offsetLeft (the rows are statically positioned, so offsetLeft
+// is relative to the page, not the scroll box).
+function scrollTabIntoView(bar) {
   requestAnimationFrame(() => {
-    const on = tabs.querySelector('button.on');
-    if (!on || tabs.scrollWidth <= tabs.clientWidth) return;
-    const a = on.getBoundingClientRect(); const b = tabs.getBoundingClientRect();
-    tabs.scrollLeft += (a.left - b.left) - (b.width - a.width) / 2;
+    bar.querySelectorAll('.tabs, .subtabs:not([hidden])').forEach((row) => {
+      const on = row.querySelector('button.on');
+      if (on && row.scrollWidth > row.clientWidth) {
+        const a = on.getBoundingClientRect(); const b = row.getBoundingClientRect();
+        row.scrollLeft += (a.left - b.left) - (b.width - a.width) / 2;
+      }
+      edgeFade(row);
+    });
   });
 }
 
 function renderTab(pane, p, cast) {
   const t = S.tab;
   if (t === 'vedic') return tabVedic(pane, p, cast);
-  if (t === 'vargas') return tabVargas(pane, p, cast);
   if (t === 'dashas') return tabDashas(pane, cast);
   if (t === 'year') return tabYear(pane, p);
   if (t === 'transits') return tabTransits(pane, p);
@@ -1109,8 +1146,9 @@ function tabVedic(pane, p, cast) {
   // the view sticks: the D-chart and North/South both survive a switch
   // to another person or another tab, so charts stay comparable
   const available = Object.keys(cast.vedic.vargas);
-  let vargaN = Number(store.get('cd-varga', 1));
-  if (!available.includes(`D${vargaN}`)) vargaN = 1;
+  const savedVarga = store.get('cd-varga', 1);
+  let vargaN = savedVarga === 'all' ? 'all' : Number(savedVarga);   // 'all' = the all-vargas table
+  if (vargaN !== 'all' && !available.includes(`D${vargaN}`)) vargaN = 1;
 
   const pillsWrap = h('div', { class: 'pills' });
   const noteEl = h('p', { class: 'varga-note' });
@@ -1120,13 +1158,25 @@ function tabVedic(pane, p, cast) {
   const tablesWrap = h('div');
 
   const pills = () => {
-    pillsWrap.replaceChildren(...available.map((dn) => h('button', {
-      class: 'pill' + (Number(dn.slice(1)) === vargaN ? ' on' : ''),
-      onclick: () => { vargaN = Number(dn.slice(1)); store.set('cd-varga', vargaN); pills(); draw(); },
-    }, dn)));
+    const pick = (n) => { vargaN = n; store.set('cd-varga', n); pills(); draw(); };
+    pillsWrap.replaceChildren(
+      ...available.map((dn) => h('button', {
+        class: 'pill' + (Number(dn.slice(1)) === vargaN ? ' on' : ''),
+        onclick: () => pick(Number(dn.slice(1))),
+      }, dn)),
+      h('button', { class: 'pill' + (vargaN === 'all' ? ' on' : ''), onclick: () => pick('all') }, 'All vargas'));
   };
 
+  let drawSeq = 0;   // a slow chart fetch must not land on top of a later pick
   async function draw() {
+    const seq = ++drawSeq;
+    const all = vargaN === 'all';
+    chartGrid.style.display = all ? 'none' : '';
+    if (all) {
+      noteEl.textContent = 'All vargas · the sign of every body in every chart';
+      tabVargas(tablesWrap, p, cast);
+      return;
+    }
     noteEl.textContent = `D${vargaN} · ${VARGA_NOTES[`D${vargaN}`] ?? ''}`;
 
     // — chart card —
@@ -1142,7 +1192,9 @@ function tabVedic(pane, p, cast) {
       h('h3', { style: 'margin:0' }, `Chart · D${vargaN}`),
       h('span', { style: 'display:inline-flex;gap:8px;align-items:center' },
         styleSeg, pngButtons(() => chartBody.querySelector('svg'), base)));
-    chartBody.innerHTML = await api(svgUrl);
+    const svg = await api(svgUrl);
+    if (seq !== drawSeq) return;
+    chartBody.innerHTML = svg;
     zoomable(chartBody);
     const legend = style === 'south'
       ? 'fixed signs · the corner diagonal + “La” marks the lagna (ascendant) of this chart'
@@ -1151,6 +1203,7 @@ function tabVedic(pane, p, cast) {
 
     // — tables —
     const vc = vargaN === 1 ? null : await api(`/api/profiles/${p.slug}/varga?n=${vargaN}`);
+    if (seq !== drawSeq) return;
     const rows = [];
     if (vargaN === 1) {
       const nk = cast.nakshatras;
@@ -1185,13 +1238,14 @@ function tabVedic(pane, p, cast) {
   }
 
   pills();
+  const chartGrid = h('div', { class: 'grid2' },
+    h('div', { class: 'card' }, chartHead, chartBody),
+    glanceCard(glance, cast, timeUnknown),
+  );
   pane.replaceChildren(
     h('div', { class: 'vedic-top' }, pillsWrap),
     noteEl,
-    h('div', { class: 'grid2' },
-      h('div', { class: 'card' }, chartHead, chartBody),
-      glanceCard(glance, cast, timeUnknown),
-    ),
+    chartGrid,
     tablesWrap,
   );
   draw();
@@ -1304,7 +1358,7 @@ function tabVargas(pane, p, cast) {
           KEYS.map((k) => h('td', {}, vc.vargas[dn][k].signName.slice(0, 3))),
         )),
       ),
-      h('p', { class: 'legend' }, 'The divisional charts the engine implements with validated classical rules. Pick any of them in the Vedic tab for the full chart, positions, and aspects.'),
+      h('p', { class: 'legend' }, 'Every chart the engine computes. Pick one in the row above for its full chart, positions and aspects.'),
     ),
     cast.meta.timeUnknown ? h('p', { class: 'warnnote' }, '⚠ Noon cast — every varga is hour-sensitive; treat as unreliable.') : null,
   ));
