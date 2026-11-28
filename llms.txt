@@ -103,8 +103,19 @@ GET /api/profiles/:slug/compatibility?with=<slug>
                                            as the tools print them; the texts' cancellations come
                                            back in `notes`, never applied. Mangal dosha: Mars in the
                                            1st, 2nd, 4th, 7th, 8th or 12th from the lagna, Moon and
-                                           Venus, with Raman's exceptions listed. `with` is required
-                                           (400); an unknown slug is a 404.
+                                           Venus, with Raman's exceptions listed. Each koota also has
+                                           `theme` (what it is read for). `timing.a|b`: how long each
+                                           recorded birth time holds, as windows on the person's own
+                                           clock (`score`: while the Moon keeps its nakshatra, sign
+                                           and Vashya half; `lagna`; `navLagna`; `navMoon`), or
+                                           `time: null` and a `note` with no birth time.
+                                           `cross.aInB|bInA`: each person's lagna, Moon and Venus in
+                                           the other's chart, D1 and D9, houses from the lagna and
+                                           from the Moon (null where no birth time allows them).
+                                           `spouse.aOnB|bOnA`: one person's lagna and Moon against
+                                           the other's Upapada, the 7th from it and the Darakaraka's
+                                           sign (8-karaka scheme), each landing in `hits`. `with` is
+                                           required (400); an unknown slug is a 404.
 GET /api/profiles/:slug/compatibility.md?with=<slug>   the same, as Markdown
 
 ## Tropical — the solar return and synastry

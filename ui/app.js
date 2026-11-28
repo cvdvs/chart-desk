@@ -1823,6 +1823,11 @@ function tabCompat(pane, p) {
   const holder = h('div');
   const picker = personPicker(p, 'cd-match', () => load());
   let way = 0;   // 0 = this person in the groom's place, 1 = the other person
+  // a clock time from the API ({time, day}), and a window between two of them
+  const clockText = (c) => `${c.time}${c.day === -1 ? ' the day before' : c.day === 1 ? ' the next day' : c.day ? ` (${c.day > 0 ? '+' : ''}${c.day} days)` : ''}`;
+  const spanText = (w) => `${clockText(w.fromClock)}–${clockText(w.toClock)}`;
+  // houses in the other's chart: the 1st and 7th marked as links, the dusthanas as hard
+  const houseCell = (n) => h('td', { class: 'num' + (n === 1 || n === 7 ? ' link' : n === 6 || n === 8 || n === 12 ? ' hard' : '') }, n === null ? '—' : ordinal(n));
   const load = async () => {
     const other = picker.get();
     if (!other) { holder.replaceChildren(h('p', { class: 'md-note' }, 'Add a second person to compare charts.')); return; }
@@ -1846,6 +1851,42 @@ function tabCompat(pane, p) {
         } catch (e) { toast('Save failed: ' + e.message); }
       },
     }, 'Save .md');
+
+    // what the eight parts say: where the Moons agree, partly agree and rub
+    const summary = (r) => {
+      const way2 = (k) => (m.notes.some((n) => n.startsWith(`${k.name} dosha`)) ? ' (a cancellation in the notes)' : '');
+      const rows = [
+        ['Agree', r.kootas.filter((k) => k.points === k.max).map((k) => `${k.name}, ${k.theme}`)],
+        ['Partly', r.kootas.filter((k) => k.points > 0 && k.points < k.max).map((k) => `${k.name} ${fmtPts(k.points)} of ${k.max}, ${k.theme}`)],
+        ['Rub', r.kootas.filter((k) => k.points === 0).map((k) => `${k.name}, ${k.theme}${way2(k)}`)],
+      ].filter(([, xs]) => xs.length);
+      return h('dl', { class: 'kv compat-sum' }, rows.map(([dt, xs]) => [h('dt', {}, dt), h('dd', {}, xs.join(' · '))]));
+    };
+    // how long each recorded time keeps the score
+    const scoreLine = (t) => h('p', {}, t.time
+      ? `${t.name}, recorded ${t.time}: the score holds for a birth between ${clockText(t.score.fromClock)} and ${clockText(t.score.toClock)}, while the Moon is in ${t.score.while}.`
+      : `${t.note}.`);
+    // one direction as two small tables, D1 beside D9 (stacked on a phone)
+    const crossHalf = (rows, d, title) => h('table', { class: 'data cross-table' },
+      h('tr', {}, h('th', { colspan: 4 }, title)),
+      h('tr', {}, ['', 'sign', 'from the lagna', 'from the Moon'].map((c) => h('th', {}, c))),
+      rows.map((x) => h('tr', {}, h('td', {}, x.label), h('td', {}, x[d].signName ?? '—'), houseCell(x[d].fromLagna), houseCell(x[d].fromMoon))));
+    const crossTable = (rows) => h('div', { class: 'cross-pair' }, crossHalf(rows, 'd1', 'D1, the birth chart'), crossHalf(rows, 'd9', 'D9, the navamsa'));
+    // each person a column, like the koota table
+    const T = [m.timing.a, m.timing.b];
+    const timingTable = h('table', { class: 'data' },
+      h('tr', {}, h('th', {}, ''), T.map((t) => h('th', {}, `${t.name} · ${t.time ?? 'no time'}`))),
+      [['lagna', 'lagna'], ['navLagna', 'navamsa lagna'], ['navMoon', 'navamsa Moon']].map(([k, label]) => h('tr', {}, h('td', {}, label),
+        T.map((t) => h('td', { class: t.time ? 'num' : 'dim' }, t.time ? spanText(t[k]) : '—')))));
+    const markers = (s, nameX, nameY) => (s.withheld
+      ? h('p', {}, h('strong', {}, `${nameX} against ${nameY}’s markers. `), `${s.withheld}.`)
+      : h('div', {},
+        h('p', { class: 'cross-title' }, `${nameX} against ${nameY}’s markers`),
+        h('p', { class: 'dim', style: 'margin:0 0 4px' }, `Upapada ${s.refs.ul.signName} · the 7th from it ${s.refs.ul7.signName} · Darakaraka ${cap(s.refs.dk.body)} in ${s.refs.dk.signName}`),
+        s.hits.length
+          ? s.hits.map((x) => h('p', { class: 'spouse-hit' }, x.text))
+          : h('p', { style: 'margin:4px 0' }, `${nameX}’s ${s.timeUnknown ? 'Moon falls (no birth time, so no lagna)' : 'lagna and Moon fall'} on none of them.`)));
+
     const draw = () => {
       const r = reads[same ? 0 : way];
       const groom = r.groom === 'a' ? p.name : nameB, bride = r.groom === 'a' ? nameB : p.name;
@@ -1861,10 +1902,12 @@ function tabCompat(pane, p) {
         h('div', { class: 'card scroll-x', style: 'max-width:860px' },
           h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, `Ashtakoota · ${p.name} and ${nameB}`),
             h('span', { style: 'display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap' }, seg, saveMd)),
+          summary(r),
           h('div', { class: 'compat-total' },
             h('strong', {}, `${fmtPts(r.total)} / 36`),
             h('span', { class: 'bar-track' }, h('span', { class: 'bar-fill', style: `width:${(r.total / 36) * 100}%` })),
             h('span', { class: 'dim' }, same ? 'the same either way round' : `${groom} in the groom’s place, ${bride} in the bride’s`)),
+          h('div', { class: 'compat-time' }, scoreLine(m.timing.a), scoreLine(m.timing.b)),
           h('table', { class: 'data compat-table' },
             h('tr', {}, ['Koota', 'Points', groom, bride, 'Reads'].map((c) => h('th', {}, c))),
             r.kootas.map((k) => h('tr', { class: k.points === 0 ? 'zero' : '' },
@@ -1880,7 +1923,15 @@ function tabCompat(pane, p) {
             mrow(p.name, m.mangal.a), mrow(nameB, m.mangal.b)),
           h('p', { style: 'margin:10px 0 0' }, m.mangal.match),
           mnotes.length ? h('ul', { class: 'compat-notes' }, mnotes.map((n) => h('li', {}, n))) : null,
-          h('p', { class: 'legend' }, m.mangal.rule)));
+          h('p', { class: 'legend' }, m.mangal.rule)),
+        h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, 'In each other’s charts'),
+          h('p', { class: 'cross-title' }, `${p.name} in ${nameB}’s chart`), crossTable(m.cross.aInB),
+          h('p', { class: 'cross-title' }, `${nameB} in ${p.name}’s chart`), crossTable(m.cross.bInA),
+          h('p', { class: 'cross-title' }, 'How long the birth times hold'), timingTable,
+          h('p', { class: 'legend' }, `${m.cross.rule} ${m.timing.rule}`)),
+        h('div', { class: 'card', style: 'max-width:860px' }, h('h3', {}, 'Upapada and Darakaraka'),
+          markers(m.spouse.aOnB, p.name, nameB), markers(m.spouse.bOnA, nameB, p.name),
+          h('p', { class: 'legend' }, m.spouse.rule)));
     };
     draw();
   };
@@ -2046,7 +2097,7 @@ function tabExport(pane, p) {
       ['synastry.md', 'Synastry', 'cd-syn'],
     ]],
     ['Human Design and Matrix', [['human-design.md', 'Human Design'], ['matrix.md', 'Matrix of Destiny']]],
-    ['Compatibility', [['compatibility.md', 'Ashtakoota and Mangal dosha', 'cd-match']]],
+    ['Compatibility', [['compatibility.md', 'Ashtakoota, Mangal dosha, and each in the other’s chart', 'cd-match']]],
   ];
 
   const exportRow = ([v, label, pickKey]) => {

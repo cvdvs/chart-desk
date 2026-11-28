@@ -31,7 +31,10 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   Mangal dosha for both people. The classical tables score some kootas by the
   groom's side and the bride's, and the desk records no gender, so it reads both
   ways round. Doshas are scored the way the common tools print them; the texts'
-  cancellations are listed beside them, not applied.
+  cancellations are listed beside them, not applied. It leads with where the two Moons
+  agree and where they rub, shows how far each recorded birth time can be off before the
+  reading changes, and goes past the Moons: where each person's lagna, Moon and Venus fall
+  in the other's chart (D1 and D9), and Jaimini's Upapada and Darakaraka.
 - **Tropical** — the Western view in its own tab: the natal wheel, the solar return
   with that year's profection, and synastry between any two people on the desk.
 - **The sky right now** — on the dashboard, every body in both zodiacs: sign,
@@ -58,7 +61,7 @@ app.
 | ![The dashboard with the sky right now](docs/screenshots/dashboard.png) | ![The annual chart for one year, in dark mode](docs/screenshots/year.png) |
 | Dashboard, with every body's sign and how long it stays | The year: Varshaphal, its lagna and Muntha |
 | ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people, koota by koota](docs/screenshots/compatibility.png) |
-| Transits on a date, and Sade Sati | Compatibility: Ashtakoota both ways round, and Mangal dosha |
+| Transits on a date, and Sade Sati | Compatibility: where the two Moons agree and rub, both ways round |
 | ![The Vimshottari dasha timeline with the running periods open, in dark mode](docs/screenshots/dashas.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
 | Vimshottari dashas, the running chain open | Tropical: wheel, solar return, synastry |
 | ![A Human Design bodygraph, in dark mode](docs/screenshots/human-design.png) | ![The Matrix of Destiny octagram and its age ring with dates](docs/screenshots/matrix.png) |

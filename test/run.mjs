@@ -875,9 +875,72 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     `mangal: Mars 7th from the lagna, 2nd from the Moon, 12th from Venus (${ma.lagna.house}, ${ma.moon.house}, ${ma.venus.house})`);
   const noon = castAll({ date: '1990-06-15', time: null, timeUnknown: true, ...NY });
   const mn = compatibility(noon, B, 'River', 'Nadia');
-  ok(mn.mangal.a.lagna === null && mn.notes.some((n) => n.startsWith('River has no birth time')), 'compatibility: no birth time, no lagna for Mangal dosha, and a note on where the Moon could be');
+  ok(mn.mangal.a.lagna === null && mn.timing.a.time === null && mn.timing.a.note.startsWith('River has no birth time') && !mn.notes.some((n) => n.includes('no birth time')),
+    'compatibility: no birth time, no lagna for Mangal dosha, and the note on where the Moon could be sits with the birth times');
   const md = compatMd(m, 'River', 'Nadia');
   ok(md.startsWith('# Compatibility — River and Nadia') && md.includes('## Mangal dosha') && md.includes('| Nadi |'), 'compatibility.md: both people, the kootas and Mangal dosha');
+
+  // what the eight parts say (2026-11-28): every koota glossed, sorted into agree / partly / rub
+  const { kootaGroups, placements, spouseMarkers } = await import('../lib/atlas/compat.mjs');
+  const r0 = m.readings[0], grp = kootaGroups(r0.kootas);
+  ok(r0.kootas.every((k) => k.theme) && grp.agree.length + grp.partly.length + grp.rub.length === 8
+    && grp.agree.every((k) => k.points === k.max) && grp.rub.every((k) => k.points === 0),
+    `compatibility: the eight kootas glossed and split agree ${grp.agree.length} · partly ${grp.partly.length} · rub ${grp.rub.length}`);
+  ok(/\*\*Agree:\*\* Vashya, attraction and who leads · Nadi, health and children/.test(md) && /Gana, temperament \(the texts give a cancellation/.test(md),
+    'compatibility.md: leads each reading with where the Moons agree and rub, cancellations pointed to');
+
+  // how long each recorded time holds: one minute inside each edge reads the same, one minute outside does not
+  const { positions, ayanamsa, ascendant: ascOf } = await import('../lib/engine/ephemeris.js');
+  const lonMoon = (ms) => norm360(positions(new Date(ms)).bodies.moon.lon - ayanamsa(new Date(ms)));
+  const lonAsc = (c) => (ms) => norm360(ascOf(new Date(ms), c.meta.input.lat, c.meta.input.lon).asc.lon - ayanamsa(new Date(ms)));
+  const scoreKey = (l) => { const s = Math.floor(l / 30); return `${Math.floor(l / (360 / 27))}/${s}/${s === 8 || s === 9 ? l - s * 30 < 15 : ''}`; };
+  const signKey = (l) => Math.floor(l / 30), navKey = (l) => Math.floor(l / (10 / 3));
+  const edgesOk = [];
+  for (const [c, t] of [[A, m.timing.a], [B, m.timing.b]]) {
+    const t0 = Date.parse(c.meta.utc);
+    for (const [k, f, key] of [['score', lonMoon, scoreKey], ['lagna', lonAsc(c), signKey], ['navLagna', lonAsc(c), navKey], ['navMoon', lonMoon, navKey]]) {
+      const w = t[k], at = (iso, d) => key(f(Date.parse(iso) + d * 60e3)), here = key(f(t0));
+      edgesOk.push(at(w.from, 0) === here && at(w.to, 0) === here && at(w.from, -1) !== here && at(w.to, 1) !== here
+        && Date.parse(w.from) <= t0 && t0 <= Date.parse(w.to) + 60e3);
+    }
+  }
+  ok(edgesOk.length === 8 && edgesOk.every(Boolean), `birth-time windows: all eight edges sit where the sign or nakshatra really changes (${edgesOk.map((x) => (x ? '✓' : '✗')).join('')})`);
+  ok(m.timing.a.score.fromClock.time === '05:05' && m.timing.a.score.toClock.time === '22:54' && m.timing.a.score.while === 'Purva Bhadrapada, Aquarius'
+    && m.timing.b.score.fromClock.day === -1 && m.timing.b.score.fromClock.time === '23:01' && m.timing.b.navLagna.fromClock.time === '06:09',
+    `birth-time windows: on each person's own clock, the day before marked (River ${m.timing.a.score.fromClock.time}–${m.timing.a.score.toClock.time}, Nadia from ${m.timing.b.score.fromClock.time})`);
+
+  // in each other's charts: worked by hand from the two sample charts
+  const row = (r) => `${r.d1.signName} ${r.d1.fromLagna}/${r.d1.fromMoon} ${r.d9.signName} ${r.d9.fromLagna}/${r.d9.fromMoon}`;
+  ok(m.cross.aInB.map(row).join(' | ') === 'Virgo 12/1 Gemini 7/10 | Aquarius 5/6 Taurus 6/9 | Aries 7/8 Scorpio 12/3'
+    && m.cross.bInA.map(row).join(' | ') === 'Libra 2/9 Sagittarius 7/8 | Virgo 1/8 Virgo 4/5 | Leo 12/7 Sagittarius 7/8',
+    'cross-chart: lagna, Moon and Venus each way, D1 and D9, from the lagna and the Moon');
+  ok(mn.cross.aInB[0].d1.sign === null && mn.cross.aInB[1].d9.sign === null && mn.cross.aInB[1].d1.sign !== null && mn.cross.bInA.every((r) => r.d1.fromLagna === null && r.d9.fromMoon === null),
+    'cross-chart: no birth time leaves out the lagna and the navamsa Moon, both as a point and as a place to count from');
+
+  // Upapada and Darakaraka: Nadia's Libra lagna is the 7th from River's Upapada (Aries)
+  const sp = m.spouse;
+  ok(sp.bOnA.refs.ul.signName === A.vedic.upapada.ul.signName && sp.bOnA.refs.ul.signName === 'Aries' && sp.bOnA.refs.dk.body === 'saturn'
+    && sp.bOnA.hits.length === 1 && sp.bOnA.hits[0].ref === 'ul7' && sp.bOnA.hits[0].point === 'lagna' && sp.aOnB.hits.length === 0,
+    `upapada: Nadia's lagna on the 7th from River's Upapada, nothing the other way (${sp.bOnA.hits.map((x) => x.text).join('; ')})`);
+  ok(mn.spouse.bOnA.withheld && mn.spouse.aOnB.timeUnknown && !mn.spouse.aOnB.hits.some((x) => x.point === 'lagna'),
+    'upapada: no birth time, no Upapada for that person and no lagna checked');
+  // a Rahu Darakaraka reads its sign from the nodes; a lagna and a Moon can both land
+  const fake = (ascSign, moonSign, { ul = 0, dk = 'venus', rahuSign = 0 } = {}) => ({
+    meta: { timeUnknown: false },
+    vedic: {
+      ascendant: { sign: ascSign }, upapada: { ul: { sign: ul } },
+      planets: [{ body: 'moon', sign: moonSign }, { body: 'venus', sign: 3 }],
+      nodes: { rahu: { sign: rahuSign }, ketu: { sign: (rahuSign + 6) % 12 } },
+      karakas: { ranked: [{ karaka: 'DK', body: dk }] },
+      vargas: { D9: { asc: { sign: 0 }, moon: { sign: 0 }, venus: { sign: 0 } } },
+    },
+  });
+  const sx = spouseMarkers(fake(4, 10), fake(0, 0, { ul: 4, dk: 'rahu', rahuSign: 10 }), 'X', 'Y');
+  ok(sx.refs.dk.signName === 'Aquarius' && sx.hits.map((x) => `${x.point}:${x.ref}`).join() === 'lagna:ul,moon:ul7,moon:dk',
+    `upapada: a Rahu Darakaraka counts from its own sign, and every landing is listed (${sx.hits.map((x) => `${x.point}:${x.ref}`).join()})`);
+  ok(placements(fake(0, 6), fake(6, 0)).map((r) => r.d1.fromLagna).join() === '7,1,10', 'cross-chart: houses run from the other chart (Aries lagna 7th from Libra, a Libra Moon on it, Cancer Venus 10th)');
+  ok(['## How long the birth times hold', '## In each other’s charts', '### River in Nadia’s chart', '## Upapada and Darakaraka', 'Nadia’s lagna is in Libra, the 7th from River’s Upapada'].every((x) => md.includes(x)),
+    'compatibility.md: the birth times, the cross-chart tables and the Upapada lines');
 }
 
 // ————— 7 · API end-to-end on a throwaway port —————
@@ -1087,8 +1150,11 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.includes('a 2nd-house year · Scorpio'), 'api: an ad-hoc cast has a solar return too');
       r = await j('/api/profiles/river-okafor/compatibility?with=nadia-fournier');
       ok(r.status === 200 && r.body.with?.name === 'Nadia Fournier' && r.body.readings?.length === 2 && r.body.mangal?.a, 'api: compatibility with a second saved person');
+      ok(r.body.cross?.bInA?.[0]?.d1?.fromLagna === 2 && r.body.spouse?.bOnA?.hits?.[0]?.ref === 'ul7' && r.body.timing?.a?.score?.while === 'Purva Bhadrapada, Aquarius',
+        'api: compatibility carries the birth times, the cross-chart and the Upapada checks');
       r = await j('/api/profiles/river-okafor/compatibility.md?with=nadia-fournier');
-      ok(r.status === 200 && r.body.startsWith('# Compatibility — River Okafor and Nadia Fournier'), 'api: compatibility.md names both people');
+      ok(r.status === 200 && r.body.startsWith('# Compatibility — River Okafor and Nadia Fournier') && r.body.includes('## In each other’s charts') && r.body.includes('## Upapada and Darakaraka'),
+        'api: compatibility.md names both people and carries the cross-chart sections');
       r = await j('/api/profiles/river-okafor/compatibility');
       ok(r.status === 400, 'api: compatibility without with= is a 400');
       r = await j('/api/profiles/river-okafor/compatibility?with=nobody-here');
