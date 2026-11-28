@@ -2023,49 +2023,68 @@ function tabExport(pane, p) {
   const IMG_FOR = {
     'atlas.md': `/api/profiles/${p.slug}/chart.svg?style=north&standalone=1`,
     'vedic.md': `/api/profiles/${p.slug}/chart.svg?style=north&standalone=1`,
-    'human-design.md': `/api/profiles/${p.slug}/hd.svg?standalone=1`,
-    'matrix.md': `/api/profiles/${p.slug}/matrix.svg?standalone=1`,
+    'year.md': `/api/profiles/${p.slug}/year.svg?standalone=1`,
     'tropical.md': `/api/profiles/${p.slug}/wheel.svg?standalone=1`,
     'solar-return.md': `/api/profiles/${p.slug}/solar-return.svg?standalone=1`,
+    'human-design.md': `/api/profiles/${p.slug}/hd.svg?standalone=1`,
+    'matrix.md': `/api/profiles/${p.slug}/matrix.svg?standalone=1`,
   };
-  const views = [
-    ['atlas.md', 'Everything — the full intake pack'],
-    ['vedic.md', 'Vedic: positions, vargas, dashas, strength, chara'],
-    ['dashas.md', 'Vimshottari dasha timeline (with ages)'],
-    ['year.md', 'Varshaphal — the annual chart running now'],
-    ['transits.md', 'Transits today + Sade Sati'],
-    ['tropical.md', 'Tropical positions (Western)'],
-    ['solar-return.md', 'Solar return + profection (Western)'],
-    ['human-design.md', 'Human Design'],
-    ['matrix.md', 'Matrix of Destiny'],
-    ['chart', 'Full JSON'],
+  // the exports, grouped like the tabs. A third field names a person picker:
+  // a comparison needs a second person (?with=), and the choice is the one the
+  // comparing tab remembers.
+  const GROUPS = [
+    ['Everything', [['atlas.md', 'The full intake pack'], ['chart', 'Full JSON']]],
+    ['Vedic', [
+      ['vedic.md', 'Positions, vargas, dashas, strength, chara'],
+      ['dashas.md', 'Vimshottari dasha timeline (with ages)'],
+      ['year.md', 'Varshaphal — the annual chart running now'],
+      ['transits.md', 'Transits today + Sade Sati'],
+    ]],
+    ['Tropical', [
+      ['tropical.md', 'Natal positions'],
+      ['solar-return.md', 'Solar return + profection, the year running now'],
+      ['synastry.md', 'Synastry', 'cd-syn'],
+    ]],
+    ['Human Design and Matrix', [['human-design.md', 'Human Design'], ['matrix.md', 'Matrix of Destiny']]],
+    ['Compatibility', [['compatibility.md', 'Ashtakoota and Mangal dosha', 'cd-match']]],
   ];
 
-  const exportRow = ([v, label]) => {
+  const exportRow = ([v, label, pickKey]) => {
     const isVedic = v === 'vedic.md';
-    const urlOf = () => `${base}/api/profiles/${p.slug}/${v}${isVedic ? vargaParam() : ''}`;
-    const fnameBase = `${p.slug}-${v.replace('.md', '')}`;
+    const picker = pickKey ? personPicker(p, pickKey, () => { pathEl.textContent = pathOf(); }) : null;
+    const pathOf = () => `/api/profiles/${p.slug}/${v}${picker ? `?with=${picker.get()}` : ''}`;
+    const urlOf = () => `${base}${pathOf()}${isVedic ? vargaParam() : ''}`;
+    const fnameBase = () => `${p.slug}${picker ? `-and-${picker.get()}` : ''}-${v.replace('.md', '')}`;
+    const heading = () => (picker
+      ? `${p.name} and ${S.profiles.find((x) => x.slug === picker.get())?.name ?? picker.get()} — ${label}`
+      : `${p.name} — ${label}`);
+    const pathEl = h('span', { class: 'path' }, pathOf());
+    const off = picker && !picker.get() ? { disabled: '' } : {};
     const row = h('div', { class: 'export-row' },
       h('span', { class: 'export-label' }, label),
-      h('span', { class: 'path' }, `/api/profiles/${p.slug}/${v}`),
-      h('button', { class: 'btn sm', onclick: () => window.open(urlOf(), '_blank') }, 'Open'),
+      pathEl,
+      h('button', { class: 'btn sm', ...off, onclick: () => window.open(urlOf(), '_blank') }, 'Open'),
       h('button', {
-        class: 'btn sm', onclick: async () => {
+        class: 'btn sm', ...off, onclick: async () => {
           await navigator.clipboard.writeText(await (await fetch(urlOf())).text());
           toast('Copied');
         },
       }, 'Copy'),
       h('button', {
-        class: 'btn sm', title: 'Download the .md file', onclick: async () => {
-          downloadText(await (await fetch(urlOf())).text(), v === 'chart' ? `${fnameBase}.json` : `${fnameBase}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
+        class: 'btn sm', ...off, title: 'Download the .md file', onclick: async () => {
+          downloadText(await (await fetch(urlOf())).text(), v === 'chart' ? `${fnameBase()}.json` : `${fnameBase()}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
           toast('Saved');
         },
       }, 'Save'),
       v === 'chart' ? null : h('button', {
-        class: 'btn sm', title: 'Download as PDF', onclick: () =>
-          exportPDF(urlOf(), IMG_FOR[v] ?? null, `${fnameBase}.pdf`, [`${p.name} — ${label}`, birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
+        class: 'btn sm', ...off, title: 'Download as PDF', onclick: () =>
+          exportPDF(urlOf(), IMG_FOR[v] ?? null, `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
       }, 'PDF'),
     );
+    if (picker) {
+      return h('div', {}, row, h('div', { class: 'export-sub' },
+        picker.get() ? picker.el : h('span', { class: 'legend', style: 'margin:0' }, 'Add a second person to compare charts.')));
+    }
     if (!isVedic) return row;
     // the varga picker sits right under the Vedic row
     const chips = h('div', { class: 'varga-pick' });
@@ -2084,24 +2103,24 @@ function tabExport(pane, p) {
       h('span', { class: 'legend', style: 'margin:0 8px 0 0' }, 'charts in the export:'), chips));
   };
 
-  const IMGS = [
-    ['North D1', `/api/profiles/${p.slug}/chart.svg?style=north&standalone=1`, `${p.slug}-d1-north.png`],
-    ['South D1', `/api/profiles/${p.slug}/chart.svg?style=south&standalone=1`, `${p.slug}-d1-south.png`],
-    ['North D9', `/api/profiles/${p.slug}/chart.svg?style=north&varga=9&standalone=1`, `${p.slug}-d9-north.png`],
-    ['Tropical wheel', `/api/profiles/${p.slug}/wheel.svg?standalone=1`, `${p.slug}-wheel.png`],
-    ['Bodygraph', `/api/profiles/${p.slug}/hd.svg?standalone=1`, `${p.slug}-bodygraph.png`],
-    ['Octagram', `/api/profiles/${p.slug}/matrix.svg?standalone=1`, `${p.slug}-matrix.png`],
+  // chart images, grouped the same way
+  const IMG_GROUPS = [
+    ['Vedic', [['North D1', 'chart.svg?style=north', 'd1-north'], ['South D1', 'chart.svg?style=south', 'd1-south'],
+      ['North D9', 'chart.svg?style=north&varga=9', 'd9-north'], ['Year chart', 'year.svg', 'year']]],
+    ['Tropical', [['Natal wheel', 'wheel.svg', 'wheel'], ['Solar return', 'solar-return.svg', 'solar-return']]],
+    ['Human Design and Matrix', [['Bodygraph', 'hd.svg', 'bodygraph'], ['Octagram', 'matrix.svg', 'matrix']]],
   ];
+  const imgUrl = (path) => `/api/profiles/${p.slug}/${path}${path.includes('?') ? '&' : '?'}standalone=1`;
   pane.replaceChildren(
     h('div', { style: 'max-width:860px' },
-      h('div', { class: 'export-list' }, views.map(exportRow)),
-      h('div', { class: 'card', style: 'margin-top:16px' },
-        h('h3', {}, 'Chart images — click to save as PNG'),
-        h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' },
-          IMGS.map(([label, url, fn]) => h('button', {
-            class: 'btn sm', onclick: () => downloadPNGFromUrl(url, fn),
-          }, `${label} ⤓`))),
-      ),
+      GROUPS.map(([title, rows]) => h('section', { class: 'export-group' },
+        h('h3', {}, title), h('div', { class: 'export-list' }, rows.map(exportRow)))),
+      h('section', { class: 'export-group' }, h('h3', {}, 'Chart images — click to save as PNG'),
+        h('div', { class: 'export-list' }, IMG_GROUPS.map(([label, imgs]) => h('div', { class: 'export-row' },
+          h('span', { class: 'export-label' }, label),
+          h('span', { class: 'img-btns' }, imgs.map(([name, path, fn]) => h('button', {
+            class: 'btn sm', onclick: () => downloadPNGFromUrl(imgUrl(path), `${p.slug}-${fn}.png`),
+          }, `${name} ⤓`))))))),
       h('div', { class: 'card' },
         h('h3', {}, 'For agents'),
         h('p', { class: 'md-note' }, 'Point any Claude / Codex / agent session at:'),

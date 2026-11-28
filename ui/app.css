@@ -155,7 +155,7 @@ a:hover { text-decoration: underline; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   padding: 14px 16px; margin: 0 0 16px;
 }
-.card h3 {
+.card h3, .export-group > h3 {
   margin: 0 0 10px; font-family: var(--mono); font-size: 11px;
   letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);
   font-weight: 600;
@@ -209,13 +209,15 @@ table.data tr.hl td { background: var(--accent-soft); }
 .prose p { margin: 0 0 10px; }
 .prose .lbl { font-weight: 650; }
 
-.export-list { display: grid; gap: 8px; }
+.export-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .export-row {
   display: flex; align-items: center; gap: 10px; padding: 9px 12px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
 }
 .export-label { flex: none; font-size: 13.5px; min-width: 200px; }
-.export-row .path { font-family: var(--mono); font-size: 12px; flex: 1; overflow-x: auto; white-space: nowrap; }
+.export-row .path { font-family: var(--mono); font-size: 12px; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
+.export-group { margin: 0 0 22px; }
+.img-btns { flex: 1; display: flex; flex-wrap: wrap; gap: 8px; }
 code, .mono { font-family: var(--mono); }
 pre.codeblock {
   background: var(--chip); border-radius: 9px; padding: 10px 12px;

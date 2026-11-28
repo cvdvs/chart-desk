@@ -36,6 +36,10 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   with that year's profection, and synastry between any two people on the desk.
 - **The sky right now** — on the dashboard, every body in both zodiacs: sign,
   degree, retrograde, nakshatra and pada, and when each one changes sign.
+- **Exports** — every view as Markdown or PDF, grouped the way the tabs are: the
+  intake pack with everything, the Vedic charts, dashas, year and transits, the
+  tropical natal chart, solar return and synastry, Human Design, Matrix, and
+  compatibility with anyone on the desk. Every chart drawing saves as a PNG.
 - **Research tools** — filter a cohort by category, tag, or *placement*
   (`moon.nakshatra=Magha`) and export one row per person as Markdown or CSV, with a
   distribution of every column. Bulk-import many people from a list at once.
