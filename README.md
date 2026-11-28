@@ -29,8 +29,8 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   changes, retrograde returns included.
 - **Compatibility** — Ashtakoota, the 36-point guna milan of the two Moons, and
   Mangal dosha for both people. The classical tables score some kootas by the
-  groom's side and the bride's, and the desk records no gender, so it reads both
-  ways round. Doshas are scored the way the common tools print them; the texts'
+  groom's side and the bride's, so with a man and a woman (each person can carry a
+  gender) it reads the one way, and otherwise both ways round. Doshas are scored the way the common tools print them; the texts'
   cancellations are listed beside them, not applied. It leads with where the two Moons
   agree and where they rub, shows how far each recorded birth time can be off before the
   reading changes, and goes past the Moons: where each person's lagna, Moon and Venus fall

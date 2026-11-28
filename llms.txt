@@ -14,10 +14,14 @@ minus `.md`.
 ## Profiles
 
 GET    /api/profiles                       list (name, slug, category, tags, avatar, birth, order)
-POST   /api/profiles                       create — body: { name, category, tags?: [..],
+POST   /api/profiles                       create — body: { name, gender?, category, tags?: [..],
                                            birth: { date:'YYYY-MM-DD', time:'HH:MM'|null,
                                            lat, lon, tz:'Area/City', place },
                                            avatar?: { color, glyph, shape }, notes?, order? }
+                                           gender: 'female' | 'male' | 'nonbinary', or ''/null to
+                                           clear (plain words like 'woman' or 'M' are read too;
+                                           anything else is a 400). Tags are saved lowercase,
+                                           single-spaced and without duplicates.
 GET    /api/profiles/:slug                 the stored profile
 PATCH  /api/profiles/:slug                 update (same body, partial ok)
 DELETE /api/profiles/:slug                 remove (recoverable — moved to data/trash)
@@ -114,7 +118,11 @@ GET /api/profiles/:slug/compatibility?with=<slug>
                                            from the Moon (null where no birth time allows them).
                                            `spouse.aOnB|bOnA`: one person's lagna and Moon against
                                            the other's Upapada, the 7th from it and the Darakaraka's
-                                           sign (8-karaka scheme), each landing in `hits`. `with` is
+                                           sign (8-karaka scheme), each landing in `hits`.
+                                           `roles`: { groom: 'a'|'b'|null, why } — a man and a woman
+                                           (from the profiles' gender) fix who sits in the groom's
+                                           place and compatibility.md shows that one reading;
+                                           otherwise both readings stand. `with` is
                                            required (400); an unknown slug is a 404.
 GET /api/profiles/:slug/compatibility.md?with=<slug>   the same, as Markdown
 
@@ -160,7 +168,7 @@ GET /api/profiles/:slug/matrix.svg         Matrix of Destiny octagram
 POST /api/profiles/import      Content-Type: application/json
     Body: { people: [ … ], category?, tags?, onExisting?, dryRun? }
     Each person: { name, date "YYYY-MM-DD", time? "HH:MM", timeUnknown?,
-                   place? | (lat + lon + tz), category?, tags?, notes? }
+                   place? | (lat + lon + tz), category?, tags?, notes?, gender? }
 
     A place NAME is geocoded here (top hit → lat/lon/tz), so you can hand over
     scraped rows with just "City, Country" and no coordinates. Explicit lat+lon+tz

@@ -21,6 +21,7 @@ import { castAll, vargaView } from './lib/cast.mjs';
 import {
   listProfiles, getProfile, saveProfile, deleteProfile, slugify,
   categories, saveCategories, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
+  normTags,
 } from './lib/profiles.mjs';
 import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd, tropicalMd } from './lib/md/format.mjs';
 import {
@@ -256,12 +257,13 @@ async function importPeople(body, fetcher) {
     const existing = getProfile(slug);
     if (existing && onExisting === 'skip') { out.skipped.push({ name, slug, reason: 'already exists (onExisting=skip)' }); continue; }
 
-    const tags = [...new Set([...defTags, ...(Array.isArray(person.tags) ? person.tags : [])].map((t) => String(t).trim()).filter(Boolean))];
+    const tags = normTags([...defTags, ...(Array.isArray(person.tags) ? person.tags : [])]);
     const time = person.time || null;
     const profile = {
       name,
       category: person.category || defCategory || 'other',
       tags,
+      gender: person.gender || undefined,
       notes: person.notes ?? undefined,
       birth: { date: person.date, time, timeUnknown: !!person.timeUnknown || !time, lat: geo.lat, lon: geo.lon, tz: geo.tz, place: geo.place },
     };
@@ -316,7 +318,7 @@ function paramView(res, view, cast, q, profile) {
     const other = getProfile(slug);
     if (!other) { notFound(res, `no profile '${slug}'`); return true; }
     const nameA = profile.name ?? 'The first person';
-    const m = compatibility(cast, cachedCast(other.birth), nameA, other.name);
+    const m = compatibility(cast, cachedCast(other.birth), nameA, other.name, { a: profile.gender, b: other.gender });
     if (view === 'compatibility.md') sendMd(res, compatMd(m, nameA, other.name));
     else send(res, 200, { with: { slug: other.slug, name: other.name }, ...m });
     return true;

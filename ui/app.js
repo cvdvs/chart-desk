@@ -1841,6 +1841,15 @@ function tabCompat(pane, p) {
     const nameB = m.with.name;
     const reads = m.readings;
     const same = reads[0].total === reads[1].total && reads[0].kootas.every((k, i) => k.points === reads[1].kootas[i].points);
+    // a man and a woman fix who sits in the groom's place; otherwise both readings stay
+    const fixedIdx = m.roles?.groom ? reads.findIndex((x) => x.groom === m.roles.groom) : -1;
+    if (fixedIdx >= 0) way = fixedIdx;
+    const first = (n) => n.split(' ')[0];
+    // on a phone the notes on how things are counted fold away
+    const phone = matchMedia('(max-width: 760px)').matches;
+    const legendEl = (text) => (phone
+      ? h('details', { class: 'legend-fold' }, h('summary', {}, 'How this is counted'), h('p', { class: 'legend' }, text))
+      : h('p', { class: 'legend' }, text));
     const saveMd = h('button', {
       class: 'btn sm',
       onclick: async () => {
@@ -1890,23 +1899,25 @@ function tabCompat(pane, p) {
     const draw = () => {
       const r = reads[same ? 0 : way];
       const groom = r.groom === 'a' ? p.name : nameB, bride = r.groom === 'a' ? nameB : p.name;
-      const seg = same ? null : h('div', { class: 'seg' }, reads.map((x, i) => h('button', {
+      const groomOf = (x) => (x.groom === 'a' ? p.name : nameB);
+      const seg = same || fixedIdx >= 0 ? null : h('div', { class: 'seg' }, reads.map((x, i) => h('button', {
         class: i === way ? 'on' : '', onclick: () => { way = i; draw(); },
-      }, `${x.groom === 'a' ? p.name : nameB} as groom · ${fmtPts(x.total)}`)));
+      }, h('span', { class: 'nm-full' }, `${groomOf(x)} as groom`), h('span', { class: 'nm-first' }, `${first(groomOf(x))} as groom`), ` · ${fmtPts(x.total)}`)));
       const mrow = (who, d) => h('tr', {},
         h('td', {}, who),
-        ...['lagna', 'moon', 'venus'].map((k) => h('td', { class: 'num' + (d[k]?.dosha ? ' tight' : '') }, d[k] === null ? '—' : ordinal(d[k].house))),
+        ...['lagna', 'moon', 'venus'].map((k) => h('td', { class: 'num' + (d[k]?.dosha ? ' tight' : ''), 'data-label': { lagna: 'from the lagna', moon: 'from the Moon', venus: 'from Venus' }[k] }, d[k] === null ? '—' : ordinal(d[k].house))),
         h('td', {}, d.present ? `present, from ${andList(d.from.map((k) => MANGAL_FROM[k]))}` : 'not present'));
       const mnotes = [...m.mangal.a.notes, ...m.mangal.b.notes];
       holder.replaceChildren(
         h('div', { class: 'card scroll-x', style: 'max-width:860px' },
-          h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, `Ashtakoota · ${p.name} and ${nameB}`),
-            h('span', { style: 'display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap' }, seg, saveMd)),
+          h('div', { class: 'card-toolbar compat-head' }, h('h3', { style: 'margin:0' }, 'Ashtakoota', h('span', { class: 'h3-names' }, ` · ${p.name} and ${nameB}`)),
+            h('span', { class: 'compat-tools', style: 'display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap' }, seg, saveMd)),
+          !same && fixedIdx < 0 ? h('p', { class: 'compat-why' }, `${cap(m.roles.why)}.`) : null,
           summary(r),
           h('div', { class: 'compat-total' },
             h('strong', {}, `${fmtPts(r.total)} / 36`),
             h('span', { class: 'bar-track' }, h('span', { class: 'bar-fill', style: `width:${(r.total / 36) * 100}%` })),
-            h('span', { class: 'dim' }, same ? 'the same either way round' : `${groom} in the groom’s place, ${bride} in the bride’s`)),
+            h('span', { class: 'dim' }, same ? 'the same either way round' : `${groom} in the groom’s place, ${bride} in the bride’s${fixedIdx >= 0 ? ', from their genders' : ''}`)),
           h('div', { class: 'compat-time' }, scoreLine(m.timing.a), scoreLine(m.timing.b)),
           h('table', { class: 'data compat-table' },
             h('tr', {}, ['Koota', 'Points', groom, bride, 'Reads'].map((c) => h('th', {}, c))),
@@ -1916,26 +1927,26 @@ function tabCompat(pane, p) {
               h('td', {}, k.groom), h('td', {}, k.bride),
               h('td', { class: 'dim' }, k.note ?? '')))),
           m.notes.length ? h('ul', { class: 'compat-notes' }, m.notes.map((n) => h('li', {}, n))) : null,
-          h('p', { class: 'legend' }, m.standard)),
+          legendEl(m.standard)),
         h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, 'Mangal dosha'),
-          h('table', { class: 'data' },
+          h('table', { class: 'data mangal-table' },
             h('tr', {}, ['', 'Mars from the lagna', 'from the Moon', 'from Venus', ''].map((c) => h('th', {}, c))),
             mrow(p.name, m.mangal.a), mrow(nameB, m.mangal.b)),
           h('p', { style: 'margin:10px 0 0' }, m.mangal.match),
           mnotes.length ? h('ul', { class: 'compat-notes' }, mnotes.map((n) => h('li', {}, n))) : null,
-          h('p', { class: 'legend' }, m.mangal.rule)),
+          legendEl(m.mangal.rule)),
         h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, 'In each other’s charts'),
           h('p', { class: 'cross-title' }, `${p.name} in ${nameB}’s chart`), crossTable(m.cross.aInB),
           h('p', { class: 'cross-title' }, `${nameB} in ${p.name}’s chart`), crossTable(m.cross.bInA),
           h('p', { class: 'cross-title' }, 'How long the birth times hold'), timingTable,
-          h('p', { class: 'legend' }, `${m.cross.rule} ${m.timing.rule}`)),
+          legendEl(`${m.cross.rule} ${m.timing.rule}`)),
         h('div', { class: 'card spouse-card', style: 'max-width:860px' }, h('h3', {}, 'Upapada and Darakaraka'),
           markers(m.spouse.aOnB, p.name, nameB), markers(m.spouse.bOnA, nameB, p.name),
-          h('p', { class: 'legend' }, m.spouse.rule)));
+          legendEl(m.spouse.rule)));
     };
     draw();
   };
-  pane.replaceChildren(h('div', {}, h('div', { class: 'scope-bar' }, picker.el), holder));
+  pane.replaceChildren(h('div', {}, h('div', { class: 'scope-bar compat-bar' }, picker.el), holder));
   load();
 }
 
@@ -2394,7 +2405,7 @@ async function personModal(existing = null) {
     timeUnknown: existing?.birth?.timeUnknown ?? false,
     lat: existing?.birth?.lat, lon: existing?.birth?.lon,
     tz: existing?.birth?.tz, place: existing?.birth?.place ?? '',
-    notes: existing?.notes ?? '', tags: existing?.tags ?? [],
+    notes: existing?.notes ?? '', tags: existing?.tags ?? [], gender: existing?.gender ?? '',
     avatar: { ...(existing?.avatar ?? { color: S.avatarOpts.colors[0], glyph: null, shape: 'circle' }) },
   };
 
@@ -2467,7 +2478,35 @@ async function personModal(existing = null) {
 
   const dateInput = dateField(st.date);
   const notesInput = h('textarea', { rows: '2' }, st.notes);
-  const tagsInput = h('input', { type: 'text', value: st.tags.join(', '), placeholder: 'client, family, priority…' });
+  // gender: read where a method scores by role (Ashtakoota's groom and bride)
+  const genderSel = h('select', {}, [['', 'Not set'], ['female', 'Woman'], ['male', 'Man'], ['nonbinary', 'Non-binary']].map(([v, l]) =>
+    h('option', { value: v, ...(v === st.gender ? { selected: '' } : {}) }, l)));
+  genderSel.addEventListener('change', () => { st.gender = genderSel.value; });
+
+  // tags: every tag already in use is a toggle, and a new one is typed once; all
+  // are kept lowercase and single-spaced, so "Family" and "family" stay one tag
+  const normTag = (t) => String(t).trim().replace(/\s+/g, ' ').toLowerCase();
+  st.tags = [...new Set(st.tags.map(normTag).filter(Boolean))];
+  const knownTags = [...new Set([...S.profiles.flatMap((x) => x.tags ?? []).map(normTag), ...st.tags])].filter(Boolean).sort();
+  const tagPick = h('div', { class: 'tag-pick' });
+  const newTag = h('input', { type: 'text', placeholder: 'new tag', enterkeyhint: 'done', autocomplete: 'off' });
+  const drawTags = () => tagPick.replaceChildren(
+    ...knownTags.map((t) => h('button', {
+      type: 'button', class: 'pill' + (st.tags.includes(t) ? ' on' : ''),
+      onclick: () => { st.tags = st.tags.includes(t) ? st.tags.filter((x) => x !== t) : [...st.tags, t]; drawTags(); },
+    }, t)),
+    newTag);
+  const addTag = () => {
+    const t = normTag(newTag.value);
+    newTag.value = '';
+    if (!t) return;
+    if (!knownTags.includes(t)) { knownTags.push(t); knownTags.sort(); }
+    if (!st.tags.includes(t)) st.tags.push(t);
+    drawTags();
+    newTag.focus();
+  };
+  newTag.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } });
+  drawTags();
 
   const swatches = h('div', { class: 'swatches' }, S.avatarOpts.colors.map((c) =>
     h('button', {
@@ -2515,7 +2554,10 @@ async function personModal(existing = null) {
   const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) close(); } },
     h('div', { class: 'modal' },
       h('h3', {}, isNew ? 'New person' : `Edit — ${existing.name}`),
-      h('div', { class: 'field' }, h('label', {}, 'Name'), nameInput),
+      h('div', { class: 'row2' },
+        h('div', { class: 'field' }, h('label', {}, 'Name'), nameInput),
+        h('div', { class: 'field' }, h('label', {}, 'Gender'), genderSel),
+      ),
       h('div', { class: 'row2' },
         h('div', { class: 'field' }, h('label', {}, 'Section'), catSel),
         h('div', { class: 'field' }, h('label', {}, 'Date of birth'), dateInput.el),
@@ -2526,7 +2568,7 @@ async function personModal(existing = null) {
         h('div', { class: 'field' }, h('label', {}, 'Place of birth'),
           h('div', { class: 'city-box' }, cityInput, cityList), cityOk, manToggle, manRow),
       ),
-      h('div', { class: 'field' }, h('label', {}, 'Tags (comma-separated)'), tagsInput),
+      h('div', { class: 'field' }, h('label', {}, 'Tags'), tagPick),
       h('div', { class: 'field' }, h('label', {}, 'Avatar'),
         h('div', { class: 'avatar-preview' }, preview,
           h('div', { style: 'flex:1;display:grid;gap:9px' },
@@ -2547,12 +2589,12 @@ async function personModal(existing = null) {
                 st.notes = notesInput.value;
                 st.date = dateInput.value;
                 st.time = timeInput.value;
-                st.tags = tagsInput.value.split(',').map((t) => t.trim()).filter(Boolean);
+                if (newTag.value.trim()) addTag();   // a tag typed but not yet added still counts
                 if (!st.name.trim()) throw new Error('Name is required.');
                 if (!st.date) throw new Error('Date of birth is required.');
                 if (st.lat === undefined || !st.tz) throw new Error('Pick the birth place from the list.');
                 const body = {
-                  name: st.name.trim(), category: st.category, tags: st.tags,
+                  name: st.name.trim(), gender: st.gender || null, category: st.category, tags: st.tags,
                   birth: {
                     date: st.date, time: st.timeUnknown ? null : (st.time || null),
                     timeUnknown: st.timeUnknown || !st.time,

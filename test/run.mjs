@@ -879,6 +879,15 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     'compatibility: no birth time, no lagna for Mangal dosha, and the note on where the Moon could be sits with the birth times');
   const md = compatMd(m, 'River', 'Nadia');
   ok(md.startsWith('# Compatibility — River and Nadia') && md.includes('## Mangal dosha') && md.includes('| Nadi |'), 'compatibility.md: both people, the kootas and Mangal dosha');
+  // genders fix the roles: a man and a woman read one way, anything else both (2026-11-28)
+  const { rolesOf } = await import('../lib/atlas/compat.mjs');
+  const roles = [['male', 'female'], ['female', 'male'], ['female', 'female'], [undefined, 'male'], ['nonbinary', 'female']].map(([a, b]) => rolesOf(a, b, 'River', 'Nadia').groom);
+  ok(roles.join() === 'a,b,,,', `compatibility: genders pick the groom only for a man and a woman (${roles.map((x) => x ?? '—').join(' ')})`);
+  const mg = compatibility(A, B, 'River', 'Nadia', { a: 'female', b: 'male' });
+  const mdg = compatMd(mg, 'River', 'Nadia');
+  ok(mg.roles.groom === 'b' && (mdg.match(/^## Ashtakoota/gm) || []).length === 1 && mdg.includes('## Ashtakoota · 17.5 / 36 · Nadia in the groom’s place'),
+    'compatibility.md: with genders set, the one reading, Nadia in the groom’s place');
+
 
   // what the eight parts say (2026-11-28): every koota glossed, sorted into agree / partly / rub
   const { kootaGroups, placements, spouseMarkers } = await import('../lib/atlas/compat.mjs');
@@ -1020,7 +1029,7 @@ await new Promise((resolve) => {
       const importBody = {
         category: 'research', tags: ['import-qa'], dryRun: true,
         people: [
-          { name: 'Zz Import Geocode', date: '1970-07-07', time: '07:07', place: 'Cluj-Napoca, Romania' },
+          { name: 'Zz Import Geocode', date: '1970-07-07', time: '07:07', place: 'Cluj-Napoca, Romania', gender: 'F', tags: ['Import-QA'] },
           { name: 'Zz Import NoPlace', date: '1990-01-01', time: '09:00' },
           { name: 'Zz Import BadDate', date: '1990-13-45', place: 'Paris, France' },
         ],
@@ -1040,7 +1049,8 @@ await new Promise((resolve) => {
       r = await j('/api/profiles/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...importBody, dryRun: false, people: [importBody.people[0]] }) });
       ok(r.status === 200 && r.body.created.length === 1, 'import: real write creates the profile');
       r = await j('/api/profiles/zz-import-geocode');
-      ok(r.status === 200 && r.body.birth.lat > 46 && r.body.tags.includes('import-qa'), 'import: the written profile has the geocoded birth and tags');
+      ok(r.status === 200 && r.body.birth.lat > 46 && r.body.tags.join() === 'import-qa' && r.body.gender === 'female',
+        'import: the written profile has the geocoded birth, its tags merged lowercase, and its gender');
       r = await j('/api/profiles/zz-import-geocode', { method: 'DELETE' });
       ok(r.status === 200, 'import: cleanup delete');
       // a non-JSON import body is refused like every write
@@ -1107,6 +1117,29 @@ await new Promise((resolve) => {
       ok(r.status === 201 && r.body.tags.join(',') === 'alpha,beta', 'api: create with tags');
       r = await j('/api/profiles/tag-test-qa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Tag Test QA', order: 30, category: 'circle' }) });
       ok(r.status === 200 && r.body.order === 30 && r.body.category === 'circle' && r.body.tags.length === 2, 'api: patch order+category keeps tags');
+      // tags are saved lowercase and single-spaced; gender takes plain words (2026-11-28)
+      const patch = (slug, body) => j(`/api/profiles/${slug}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Tag Test QA', ...body }) });
+      r = await patch('tag-test-qa', { tags: ['Family', ' family ', 'Public  Figure', ''], gender: 'Woman' });
+      ok(r.status === 200 && r.body.tags.join(',') === 'family,public figure' && r.body.gender === 'female',
+        `api: tags saved lowercase without duplicates, gender read from a plain word (${r.body.tags} · ${r.body.gender})`);
+      r = await patch('tag-test-qa', { order: 31 });
+      ok(r.status === 200 && r.body.gender === 'female' && r.body.tags.length === 2, 'api: a patch without gender or tags keeps both');
+      r = await patch('tag-test-qa', { gender: 'robot' });
+      ok(r.status === 400 && /want female, male or nonbinary/.test(r.body.error), 'api: an unknown gender is a 400, not a 500');
+      r = await j('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Gender Test QA', gender: 'M', category: 'research', birth: { date: '1987-03-03', time: '12:00', lat: 40, lon: -83, tz: 'America/New_York', place: 'Ohio' } }) });
+      ok(r.status === 201 && r.body.gender === 'male', 'api: create with a gender');
+      r = await j('/api/profiles/tag-test-qa/compatibility?with=gender-test-qa');
+      ok(r.status === 200 && r.body.roles?.groom === 'b' && r.body.roles.why === 'Gender Test QA is a man and Tag Test QA a woman',
+        'api: compatibility puts the man in the groom’s place');
+      r = await j('/api/profiles/tag-test-qa/compatibility.md?with=gender-test-qa');
+      ok(r.status === 200 && (r.body.match(/^## Ashtakoota/gm) || []).length === 1 && r.body.includes('Read one way: Gender Test QA is a man and Tag Test QA a woman.'),
+        'api: compatibility.md shows the one reading and says why');
+      r = await patch('tag-test-qa', { gender: '' });
+      ok(r.status === 200 && r.body.gender === undefined, 'api: an empty gender clears it');
+      r = await j('/api/profiles/tag-test-qa/compatibility?with=gender-test-qa');
+      ok(r.status === 200 && r.body.roles.groom === null && /Tag Test QA has no gender set/.test(r.body.roles.why), 'api: with one gender missing, both readings again');
+      r = await j('/api/profiles/gender-test-qa', { method: 'DELETE' });
+      ok(r.status === 200, 'api: cleanup delete (gender)');
       r = await j('/api/profiles/tag-test-qa/tropical');
       ok(r.status === 200 && r.body.zodiac === 'tropical' && r.body.bodies.length === 12 && r.body.ascendant, 'api: tropical view');
       for (const svg of ['wheel.svg', 'hd.svg', 'matrix.svg']) {
@@ -1207,7 +1240,7 @@ await new Promise((resolve) => {
         const full = join(ROOT_DIR, dir);
         if (!existsSync(full)) continue;
         for (const f of readdirSync(full)) {
-          if (/^(test-person-qa|tag-test-qa|zz-durability-qa|recover-qa|traversal-qa)--/.test(f)) {
+          if (/^(test-person-qa|tag-test-qa|gender-test-qa|zz-durability-qa|recover-qa|traversal-qa)--/.test(f)) {
             rmSync(join(full, f));
           }
         }
