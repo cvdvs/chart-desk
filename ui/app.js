@@ -2060,35 +2060,41 @@ function tabExport(pane, p) {
       : `${p.name} — ${label}`);
     const pathEl = h('span', { class: 'path' }, pathOf());
     const off = picker && !picker.get() ? { disabled: '' } : {};
+    // Open and the path are for the desk and its agents; a phone shows the
+    // label beside Copy, Save and PDF joined into one control
     const row = h('div', { class: 'export-row' },
       h('span', { class: 'export-label' }, label),
       pathEl,
-      h('button', { class: 'btn sm', ...off, onclick: () => window.open(urlOf(), '_blank') }, 'Open'),
-      h('button', {
-        class: 'btn sm', ...off, onclick: async () => {
-          await navigator.clipboard.writeText(await (await fetch(urlOf())).text());
-          toast('Copied');
-        },
-      }, 'Copy'),
-      h('button', {
-        class: 'btn sm', ...off, title: 'Download the .md file', onclick: async () => {
-          downloadText(await (await fetch(urlOf())).text(), v === 'chart' ? `${fnameBase()}.json` : `${fnameBase()}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
-          toast('Saved');
-        },
-      }, 'Save'),
-      v === 'chart' ? null : h('button', {
-        class: 'btn sm', ...off, title: 'Download as PDF', onclick: () =>
-          exportPDF(urlOf(), IMG_FOR[v] ?? null, `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
-      }, 'PDF'),
+      h('span', { class: 'export-actions' },
+        h('button', { class: 'btn sm open', ...off, onclick: () => window.open(urlOf(), '_blank') }, 'Open'),
+        h('button', {
+          class: 'btn sm', ...off, onclick: async () => {
+            await navigator.clipboard.writeText(await (await fetch(urlOf())).text());
+            toast('Copied');
+          },
+        }, 'Copy'),
+        h('button', {
+          class: 'btn sm', ...off, title: 'Download the .md file', onclick: async () => {
+            downloadText(await (await fetch(urlOf())).text(), v === 'chart' ? `${fnameBase()}.json` : `${fnameBase()}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
+            toast('Saved');
+          },
+        }, 'Save'),
+        v === 'chart' ? null : h('button', {
+          class: 'btn sm', ...off, title: 'Download as PDF', onclick: () =>
+            exportPDF(urlOf(), IMG_FOR[v] ?? null, `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
+        }, 'PDF')),
     );
     if (picker) {
       return h('div', {}, row, h('div', { class: 'export-sub' },
         picker.get() ? picker.el : h('span', { class: 'legend', style: 'margin:0' }, 'Add a second person to compare charts.')));
     }
     if (!isVedic) return row;
-    // the varga picker sits right under the Vedic row
+    // the varga picker sits under the Vedic row; on a phone it starts folded
     const chips = h('div', { class: 'varga-pick' });
+    const summary = h('summary', {});
     const redraw = () => {
+      summary.textContent = `charts in the export: ${sel.size === allVargas.length ? `all ${allVargas.length}`
+        : sel.size > 6 ? `${sel.size} of ${allVargas.length}` : [...sel].join(' ')}`;
       chips.replaceChildren(
         h('button', { class: 'btn sm ghost', onclick: () => { sel = new Set(allVargas); persist(); } }, 'All'),
         h('button', { class: 'btn sm ghost', onclick: () => { sel = new Set(['D1']); persist(); } }, 'None'),
@@ -2099,8 +2105,9 @@ function tabExport(pane, p) {
     };
     const persist = () => { store.set('cd-export-vargas', [...sel]); redraw(); };
     redraw();
-    return h('div', {}, row, h('div', { class: 'export-sub' },
-      h('span', { class: 'legend', style: 'margin:0 8px 0 0' }, 'charts in the export:'), chips));
+    return h('div', {}, row, h('details', {
+      class: 'varga-details', ...(matchMedia('(max-width: 760px)').matches ? {} : { open: '' }),
+    }, summary, chips));
   };
 
   // chart images, grouped the same way
@@ -2115,13 +2122,13 @@ function tabExport(pane, p) {
     h('div', { style: 'max-width:860px' },
       GROUPS.map(([title, rows]) => h('section', { class: 'export-group' },
         h('h3', {}, title), h('div', { class: 'export-list' }, rows.map(exportRow)))),
-      h('section', { class: 'export-group' }, h('h3', {}, 'Chart images — click to save as PNG'),
-        h('div', { class: 'export-list' }, IMG_GROUPS.map(([label, imgs]) => h('div', { class: 'export-row' },
+      h('section', { class: 'export-group' }, h('h3', {}, 'Chart images — save as PNG'),
+        h('div', { class: 'export-list' }, IMG_GROUPS.map(([label, imgs]) => h('div', { class: 'export-row img-row' },
           h('span', { class: 'export-label' }, label),
           h('span', { class: 'img-btns' }, imgs.map(([name, path, fn]) => h('button', {
             class: 'btn sm', onclick: () => downloadPNGFromUrl(imgUrl(path), `${p.slug}-${fn}.png`),
           }, `${name} ⤓`))))))),
-      h('div', { class: 'card' },
+      h('div', { class: 'card agents-card' },
         h('h3', {}, 'For agents'),
         h('p', { class: 'md-note' }, 'Point any Claude / Codex / agent session at:'),
         h('pre', { class: 'codeblock' },
