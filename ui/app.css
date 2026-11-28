@@ -466,6 +466,15 @@ pre.codeblock {
 .legend { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; line-height: 1.6; color: var(--ink-3); margin: 10px 0 0; }
 .asp-type { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 td.tight { color: var(--warn); font-weight: 600; }
+/* compatibility: the total, its bar, and the texts' notes */
+.compat-total { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; font-size: 13px; flex-wrap: wrap; }
+.compat-total strong { font-family: var(--mono); font-size: 18px; white-space: nowrap; }
+.compat-total .bar-track { flex: 0 1 240px; min-width: 80px; }
+.compat-notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); line-height: 1.55; }
+.compat-notes li { margin: 3px 0; }
+table.data tr.zero td:nth-child(2) { color: var(--warn); font-weight: 600; }
+/* the notes column scrolls with the card on a phone rather than folding to a word a line */
+.compat-table td:last-child { min-width: 190px; }
 td.dim, .dim { color: var(--ink-3); font-size: 11px; }
 .kv dd.small { font-size: 12px; line-height: 1.5; }
 .dasha-strip { display: flex; gap: 2px; width: 100%; }
@@ -594,6 +603,11 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
   padding: 5px 9px; font-size: 12.5px; color: var(--ink); outline: none; max-width: 210px;
 }
 .scope-field select:focus { border-color: var(--accent); }
+.scope-field input[type="date"] {
+  border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel);
+  padding: 4px 8px; font-size: 12.5px; color: var(--ink); outline: none; font-family: inherit;
+}
+.scope-field input[type="date"]:focus { border-color: var(--accent); }
 .scope-count { font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-left: auto; }
 .bar-label { flex-basis: 132px; }
 /* the zodiac codepoints default to COLOR EMOJI in the system font stack,

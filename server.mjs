@@ -22,7 +22,7 @@ import {
   listProfiles, getProfile, saveProfile, deleteProfile, slugify,
   categories, saveCategories, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
 } from './lib/profiles.mjs';
-import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd } from './lib/md/format.mjs';
+import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd, tropicalMd } from './lib/md/format.mjs';
 import {
   archiveMd, researchRows, researchCsv, researchMd,
   parseWhere, matchesWhere, DEFAULT_COLUMNS, SECTIONS,
@@ -33,6 +33,13 @@ import { wheelSVG } from './lib/svg/wheel.mjs';
 import { hdGraphSVG } from './lib/svg/hdgraph.mjs';
 import { matrixGraphSVG } from './lib/svg/matrixgraph.mjs';
 import { skyNow } from './lib/atlas/sky.mjs';
+import { transitsFor, sadeSati } from './lib/atlas/transits.mjs';
+import { varshaphal, runningYear } from './lib/atlas/varshaphal.mjs';
+import { tropicalReturn, runningReturnYear, synastry } from './lib/atlas/tropical.mjs';
+import { transitsMd, yearMd } from './lib/md/timing.mjs';
+import { compatibility } from './lib/atlas/compat.mjs';
+import { compatMd } from './lib/md/compat.mjs';
+import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
 import { aspects, aspectInputsOf, SIGNS } from './lib/engine/jyotish.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -270,7 +277,7 @@ async function importPeople(body, fetcher) {
 
 const MD_VIEWS = {
   'vedic.md': vedicMd, 'human-design.md': hdMd, 'matrix.md': matrixMd, 'atlas.md': atlasMd,
-  'dashas.md': dashasMd,
+  'dashas.md': dashasMd, 'tropical.md': tropicalMd,
 };
 const JSON_VIEWS = {
   chart: (c) => c,
@@ -287,6 +294,79 @@ function chartSvg(cast, q) {
   const pl = placements(cast.vedic, n, { outers: q.get('outers') === '1', timeUnknown: cast.meta.timeUnknown });
   const opts = { standalone: q.get('standalone') === '1', size: Number(q.get('size') ?? 460) };
   return style === 'south' ? southIndianSVG(pl, opts) : northIndianSVG(pl, opts);
+}
+
+/**
+ * Views that take their own query parameters: transits on a date, the
+ * annual chart for a year, the tropical solar return, and synastry with a
+ * second saved person. Returns true when it answered.
+ */
+function paramView(res, view, cast, q, profile) {
+  if (view === 'transits' || view === 'transits.md') {
+    // `on`, not `date`: on /api/cast, `date` is already the birth date
+    const d = q.get('on');
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('bad on= date: want YYYY-MM-DD');
+    const t = transitsFor(cast, d ? new Date(`${d}T12:00:00Z`) : new Date());
+    if (view === 'transits.md') sendMd(res, transitsMd(t, profile)); else send(res, 200, t);
+    return true;
+  }
+  if (view === 'compatibility' || view === 'compatibility.md') {
+    const slug = q.get('with');
+    if (!slug) throw new Error('with= is required: the slug of the second person');
+    const other = getProfile(slug);
+    if (!other) { notFound(res, `no profile '${slug}'`); return true; }
+    const nameA = profile.name ?? 'The first person';
+    const m = compatibility(cast, cachedCast(other.birth), nameA, other.name);
+    if (view === 'compatibility.md') sendMd(res, compatMd(m, nameA, other.name));
+    else send(res, 200, { with: { slug: other.slug, name: other.name }, ...m });
+    return true;
+  }
+  if (view === 'year' || view === 'year.md' || view === 'year.svg') {
+    const y = varshaphal(cast, q.get('year') ? Number(q.get('year')) : runningYear(cast));
+    if (view === 'year.svg') {
+      const pl = placements(y.chart, 1, { timeUnknown: cast.meta.timeUnknown });
+      const opts = { standalone: q.get('standalone') === '1', size: Number(q.get('size') ?? 460) };
+      send(res, 200, q.get('style') === 'south' ? southIndianSVG(pl, opts) : northIndianSVG(pl, opts), 'image/svg+xml');
+    } else if (view === 'year.md') {
+      sendMd(res, yearMd(y, profile, cast.meta.input.tz));
+    } else {
+      const { chart, ...lean } = y;
+      send(res, 200, lean);
+    }
+    return true;
+  }
+  if (view === 'solar-return' || view === 'solar-return.md' || view === 'solar-return.svg') {
+    const r = tropicalReturn(cast, q.get('year') ? Number(q.get('year')) : runningReturnYear(cast));
+    if (view === 'solar-return.svg') {
+      const ch = r.chart;
+      if (!ch.ascendant) throw new Error('wheel needs a birth time (the ascendant anchors it)');
+      const rows = [
+        { key: 'asc', lon: ch.ascendant.lon, speed: 0, kind: 'angle' },
+        { key: 'mc', lon: ch.mc.lon, speed: 0, kind: 'angle' },
+        ...ch.bodies.map((b) => ({ key: b.key, lon: b.lon, speed: b.speed, kind: b.key === 'rahu' ? 'node' : 'planet' })),
+      ];
+      send(res, 200, wheelSVG(
+        { ascLon: ch.ascendant.lon, mcLon: ch.mc.lon, bodies: ch.bodies, aspects: aspects(rows) },
+        { standalone: q.get('standalone') === '1' },
+      ), 'image/svg+xml');
+    } else if (view === 'solar-return.md') {
+      sendMd(res, solarReturnMd(r, profile, cast.meta.input.tz));
+    } else {
+      send(res, 200, r);
+    }
+    return true;
+  }
+  if (view === 'synastry' || view === 'synastry.md') {
+    const slug = q.get('with');
+    if (!slug) throw new Error('with= is required: the slug of the second person');
+    const other = getProfile(slug);
+    if (!other) { notFound(res, `no profile '${slug}'`); return true; }
+    const s = synastry(cast, cachedCast(other.birth));
+    if (view === 'synastry.md') sendMd(res, synastryMd(s, profile.name ?? 'First person', other.name));
+    else send(res, 200, { with: { slug: other.slug, name: other.name }, ...s });
+    return true;
+  }
+  return false;
 }
 
 const SVG_VIEWS = {
@@ -536,6 +616,7 @@ const server = createServer(async (req, res) => {
       const cast = cachedCast(birth, { fresh: q.get('fresh') === '1' });
       const rest = path.slice('/api/cast'.length).replace(/^\//, '');
       if (!rest || rest === 'chart') return send(res, 200, cast);
+      if (paramView(res, rest, cast, q, { name: q.get('name') ?? undefined })) return;
       if (SVG_VIEWS[rest]) return send(res, 200, SVG_VIEWS[rest](cast, q), 'image/svg+xml');
       if (rest === 'vedic.md') return sendMd(res, vedicMd(cast, { name: q.get('name') ?? undefined }, { vargas: q.get('vargas')?.split(',').filter(Boolean) ?? null }));
       if (MD_VIEWS[rest]) return sendMd(res, MD_VIEWS[rest](cast, { name: q.get('name') ?? undefined }));
@@ -579,6 +660,7 @@ const server = createServer(async (req, res) => {
       }
 
       const cast = cachedCast(profile.birth, { fresh: q.get('fresh') === '1' });
+      if (paramView(res, view, cast, q, profile)) return;
       if (SVG_VIEWS[view]) return send(res, 200, SVG_VIEWS[view](cast, q), 'image/svg+xml');
       if (view === 'varga') {
         const n = Number(q.get('n') ?? 9);
@@ -613,8 +695,9 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`chart-desk v${VERSION} listening on http://${HOST}:${PORT}`);
-  // find every body's sign edges once (~0.3 s) so the first dashboard doesn't wait
+  // find every body's sign edges and Saturn's decade once (~0.8 s), so the first
+  // dashboard and transits view don't wait
   setTimeout(() => {
-    try { skyNow(); } catch (e) { console.error('sky warm-up:', e.message); }
+    try { skyNow(); sadeSati(0); } catch (e) { console.error('sky warm-up:', e.message); }
   }, 100);
 });

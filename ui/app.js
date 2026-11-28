@@ -185,7 +185,7 @@ function downloadText(text, filename, mime = 'text/markdown') {
 // past it makes jsPDF print the WHOLE line as spaced-out garbage that runs off the
 // page. So those become plain stand-ins first; accented letters keep their base.
 const PDF_OFF_FONT = /[^\x00-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/gu;
-const PDF_SWAP = { '′': "'", '→': '->', '←': '<-', '↔': '<->', '−': '-', '●': '*', '○': 'o', '★': '*', '♥': 'love', '≈': '~', '≠': 'is not', '⚠': '!' };
+const PDF_SWAP = { '′': "'", '→': '->', '←': '<-', '↔': '<->', '−': '-', '●': '*', '○': 'o', '★': '*', '♥': 'love', '≈': '~', '≠': 'is not', '⚠': '!', '℞': 'R' };
 const pdfText = (s) => String(s)
   .replace(PDF_OFF_FONT, (c) => PDF_SWAP[c] ?? c.normalize('NFD').replace(/\p{M}/gu, ''))
   .replace(PDF_OFF_FONT, '?');
@@ -1047,6 +1047,7 @@ async function showProfile(slug) {
 
   const TABS = [
     ['vedic', 'Vedic'], ['vargas', 'Vargas'], ['dashas', 'Dashas'],
+    ['year', 'Year'], ['transits', 'Transits'], ['compat', 'Compatibility'], ['tropical', 'Tropical'],
     ['hd', 'Human Design'], ['matrix', 'Matrix'], ['export', 'Export'],
   ];
   const tabs = h('div', { class: 'tabs' },
@@ -1079,6 +1080,10 @@ function renderTab(pane, p, cast) {
   if (t === 'vedic') return tabVedic(pane, p, cast);
   if (t === 'vargas') return tabVargas(pane, p, cast);
   if (t === 'dashas') return tabDashas(pane, cast);
+  if (t === 'year') return tabYear(pane, p);
+  if (t === 'transits') return tabTransits(pane, p);
+  if (t === 'compat') return tabCompat(pane, p);
+  if (t === 'tropical') return tabTropical(pane, p, cast);
   if (t === 'hd') return tabHD(pane, p, cast);
   if (t === 'matrix') return tabMatrix(pane, p, cast);
   if (t === 'export') return tabExport(pane, p);
@@ -1101,24 +1106,13 @@ const VARGA_NOTES = {
 
 function tabVedic(pane, p, cast) {
   const timeUnknown = cast.meta.timeUnknown;
-  // the view sticks: D-chart, zodiac and North/South all survive a switch
+  // the view sticks: the D-chart and North/South both survive a switch
   // to another person or another tab, so charts stay comparable
   const available = Object.keys(cast.vedic.vargas);
-  let zodiac = store.get('cd-zodiac', 'sidereal');
   let vargaN = Number(store.get('cd-varga', 1));
   if (!available.includes(`D${vargaN}`)) vargaN = 1;
 
   const pillsWrap = h('div', { class: 'pills' });
-  const zodiacSeg = h('div', { class: 'seg' },
-    ['sidereal', 'tropical'].map((z) => h('button', {
-      class: z === zodiac ? 'on' : '',
-      onclick: (e) => {
-        zodiac = z;
-        store.set('cd-zodiac', z);
-        [...zodiacSeg.children].forEach((b) => b.classList.toggle('on', b === e.target));
-        draw();
-      },
-    }, cap(z))));
   const noteEl = h('p', { class: 'varga-note' });
   const chartBody = h('div');
   const chartHead = h('div', { class: 'card-toolbar' });
@@ -1133,62 +1127,29 @@ function tabVedic(pane, p, cast) {
   };
 
   async function draw() {
-    const isTrop = zodiac === 'tropical';
-    pillsWrap.style.display = isTrop ? 'none' : '';
-    noteEl.textContent = isTrop
-      ? 'tropical — same instant, no ayanamsa; whole-sign houses from the tropical ascendant'
-      : `D${vargaN} · ${VARGA_NOTES[`D${vargaN}`] ?? ''}`;
+    noteEl.textContent = `D${vargaN} · ${VARGA_NOTES[`D${vargaN}`] ?? ''}`;
 
     // — chart card —
-    let svgUrl, base;
-    if (isTrop) {
-      svgUrl = timeUnknown ? null : `/api/profiles/${p.slug}/wheel.svg`;
-      base = `${p.slug}-tropical-wheel`;
-    } else {
-      const style = store.get('cd-chart-style', 'north');
-      svgUrl = `/api/profiles/${p.slug}/chart.svg?style=${style}&varga=${vargaN}`;
-      base = `${p.slug}-d${vargaN}-${style}`;
-    }
-    const styleSeg = isTrop ? null : h('div', { class: 'seg' },
+    const style = store.get('cd-chart-style', 'north');
+    const svgUrl = `/api/profiles/${p.slug}/chart.svg?style=${style}&varga=${vargaN}`;
+    const base = `${p.slug}-d${vargaN}-${style}`;
+    const styleSeg = h('div', { class: 'seg' },
       ['north', 'south'].map((s) => h('button', {
         class: s === store.get('cd-chart-style', 'north') ? 'on' : '',
         onclick: () => { store.set('cd-chart-style', s); draw(); },
       }, s === 'north' ? 'North ◇' : 'South ▦')));
     chartHead.replaceChildren(
-      h('h3', { style: 'margin:0' }, isTrop ? 'Tropical wheel' : `Chart · D${vargaN}`),
+      h('h3', { style: 'margin:0' }, `Chart · D${vargaN}`),
       h('span', { style: 'display:inline-flex;gap:8px;align-items:center' },
         styleSeg, pngButtons(() => chartBody.querySelector('svg'), base)));
-    if (svgUrl) { chartBody.innerHTML = await api(svgUrl); zoomable(chartBody); }
-    else chartBody.replaceChildren(h('p', { class: 'warnnote' }, 'The wheel needs a birth time — the ascendant anchors it.'));
-    const legend = isTrop ? 'AC on the left horizon · dashed line = MC · whole-sign cusps'
-      : (store.get('cd-chart-style', 'north') === 'south'
-        ? 'fixed signs · the corner diagonal + “La” marks the lagna (ascendant) of this chart'
-        : 'fixed houses · the small numbers are the signs (1 = Aries … 12 = Pisces)');
+    chartBody.innerHTML = await api(svgUrl);
+    zoomable(chartBody);
+    const legend = style === 'south'
+      ? 'fixed signs · the corner diagonal + “La” marks the lagna (ascendant) of this chart'
+      : 'fixed houses · the small numbers are the signs (1 = Aries … 12 = Pisces)';
     chartBody.append(h('p', { class: 'legend' }, legend));
 
     // — tables —
-    if (isTrop) {
-      const tr = cast.tropical;
-      tablesWrap.replaceChildren(
-        h('div', { class: 'card scroll-x' }, h('h3', {}, 'Positions · tropical'),
-          h('table', { class: 'data' },
-            h('tr', {}, ['Body', 'Sign', 'Degree', 'House', 'Motion'].map((c) => h('th', {}, c))),
-            tr.ascendant ? h('tr', {},
-              h('td', {}, 'Ascendant'), h('td', {}, tr.ascendant.signName),
-              h('td', { class: 'num' }, dms(tr.ascendant.degInSign)), h('td', { class: 'num' }, '1'), h('td', {}, '')) : null,
-            tr.bodies.map((x) => h('tr', {},
-              h('td', {}, PLANET_LABELS[x.key]),
-              h('td', {}, x.signName),
-              h('td', { class: 'num' }, dms(x.degInSign)),
-              h('td', { class: 'num' }, x.house ?? '—'),
-              h('td', {}, x.retro ? '℞' : ''))),
-          ),
-        ),
-        aspectsCard(cast.vedic.aspects, 'Aspects (zodiac-independent)'),
-      );
-      return;
-    }
-
     const vc = vargaN === 1 ? null : await api(`/api/profiles/${p.slug}/varga?n=${vargaN}`);
     const rows = [];
     if (vargaN === 1) {
@@ -1225,7 +1186,7 @@ function tabVedic(pane, p, cast) {
 
   pills();
   pane.replaceChildren(
-    h('div', { class: 'vedic-top' }, pillsWrap, zodiacSeg),
+    h('div', { class: 'vedic-top' }, pillsWrap),
     noteEl,
     h('div', { class: 'grid2' },
       h('div', { class: 'card' }, chartHead, chartBody),
@@ -1515,6 +1476,364 @@ function tabDashas(pane, cast) {
 }
 
 // ————— HUMAN DESIGN —————
+// ————— YEAR (Varshaphal) and TRANSITS (gochara) —————
+// Both ask the server with a parameter (the year, a date), so they load on
+// their own rather than from the cached cast. Dates show in the birth zone.
+const ordinal = (n) => {
+  const t = n % 100, u = n % 10;
+  return `${n}${t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`;
+};
+const zoned = (iso, tz) => new Intl.DateTimeFormat('en-GB', {
+  timeZone: tz, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).format(new Date(iso));
+const grahaCell = (key, retro) => h('td', { style: 'white-space:nowrap' },
+  h('span', { class: 'sky-sym', style: `color:${SKY_COLOR[key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[key] ?? '·'),
+  ` ${PLANET_LABELS[key] ?? cap(key)}`, retro ? h('span', { class: 'sky-retro' }, '℞') : null);
+const signCell = (sign, deg) => h('td', { style: 'white-space:nowrap' }, skySign(sign), ` ${sign} `,
+  deg === null ? null : h('span', { class: 'dim' }, dms(deg)));
+
+function tabYear(pane, p) {
+  let year = null;   // null = the year that's running
+  const holder = h('div', {}, h('p', { class: 'md-note' }, 'Casting the year…'));
+  const label = h('strong', { style: 'font-size:14px' });
+  const step = (d) => { if (year) { year += d; load(); } };
+  const bar = h('div', { class: 'scope-bar' },
+    h('button', { class: 'btn sm', title: 'The year before', onclick: () => step(-1) }, '‹'),
+    label,
+    h('button', { class: 'btn sm', title: 'The year after', onclick: () => step(1) }, '›'),
+    h('button', { class: 'btn sm ghost', onclick: () => { year = null; load(); } }, 'This year'));
+  const load = async () => {
+    let y;
+    try { y = await api(`/api/profiles/${p.slug}/year${year ? `?year=${year}` : ''}`); } catch (e) {
+      holder.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+      return;
+    }
+    if (!holder.isConnected) return;
+    year = y.year;
+    label.textContent = `Varshaphal ${y.year} · the ${ordinal(y.completedYears + 1)} year of life`;
+    const tz = p.birth.tz;
+    const chartHolder = h('div');
+    api(`/api/profiles/${p.slug}/year.svg?year=${y.year}&style=${store.get('cd-chart-style', 'north')}`)
+      .then((svg) => { chartHolder.innerHTML = svg; zoomable(chartHolder); });
+    const now = new Date().toISOString();
+    holder.replaceChildren(h('div', { class: 'grid2' },
+      h('div', { class: 'card' }, h('h3', {}, `Annual chart ${y.year}`), chartHolder,
+        h('p', { class: 'legend' }, 'Cast for the moment the Sun returns to its sidereal birth degree, at the birthplace. Whole-sign houses from the year lagna.')),
+      h('div', {},
+        h('div', { class: 'card' }, h('h3', {}, 'The year'),
+          h('dl', { class: 'kv' },
+            [h('dt', {}, 'Starts'), h('dd', {}, zoned(y.start, tz))],
+            [h('dt', {}, 'Ends'), h('dd', {}, zoned(y.end, tz))],
+            y.lagna ? [h('dt', {}, 'Year lagna'), h('dd', {}, `${y.lagna.sign} ${dms(y.lagna.degInSign)} · ${y.lagna.nakshatra.name} p${y.lagna.nakshatra.pada} · lord ${cap(y.lagna.lord)}`)] : null,
+            y.muntha ? [h('dt', {}, 'Muntha'), h('dd', {}, `${y.muntha.sign}, in the ${ordinal(y.muntha.house)} · lord ${cap(y.muntha.lord)}`)] : null,
+            y.yearLords ? [h('dt', {}, 'Return'), h('dd', {}, y.yearLords.day ? 'by day, the Sun above the horizon' : 'by night, the Sun below the horizon')] : null),
+          y.caveats.length ? h('p', { class: 'warnnote', style: 'margin:8px 0 0' }, y.caveats.join(' ')) : null),
+        h('div', { class: 'card scroll-x' }, h('h3', {}, 'Planets at the return'),
+          h('table', { class: 'data' },
+            h('tr', {}, ['Graha', 'Sign', 'Nakshatra', 'House'].map((c) => h('th', {}, c))),
+            y.planets.map((x) => h('tr', {},
+              grahaCell(x.body, x.retro), signCell(x.sign, x.degInSign),
+              h('td', {}, `${x.nakshatra.name} p${x.nakshatra.pada}`),
+              h('td', { class: 'num' }, x.house === null ? '—' : String(x.house)))))),
+        y.yearLords ? h('div', { class: 'card scroll-x' }, h('h3', {}, 'Year-lord candidates'),
+          h('table', { class: 'data' },
+            h('tr', {}, ['Office', 'Lord'].map((c) => h('th', {}, c))),
+            y.yearLords.candidates.map((c) => h('tr', {}, h('td', {}, c.label), grahaCell(c.lord, false)))),
+          h('p', { class: 'legend' }, y.yearLords.note)) : null,
+        y.mudda ? h('div', { class: 'card scroll-x' }, h('h3', {}, 'Mudda dasha · the year in periods'),
+          h('table', { class: 'data' },
+            h('tr', {}, ['Lord', 'Starts', 'Ends'].map((c) => h('th', {}, c))),
+            y.mudda.periods.map((m) => {
+              const cur = m.start <= now && now < m.end;
+              const lord = grahaCell(m.lord, false);
+              if (m.part !== 'full') lord.append(h('span', { class: 'dim' }, m.part === 'balance' ? ' · balance' : ' · the rest'));
+              return h('tr', { class: cur ? 'hl' : '' }, lord,
+                h('td', { class: 'num', style: 'white-space:nowrap' }, `${zoned(m.start, tz)}${cur ? ' ●' : ''}`),
+                h('td', { class: 'num', style: 'white-space:nowrap' }, zoned(m.end, tz)));
+            })),
+          h('p', { class: 'legend' }, y.mudda.note)) : null,
+      )));
+  };
+  pane.replaceChildren(h('div', {}, bar, holder));
+  load();
+}
+
+function tabTransits(pane, p) {
+  const today = dt(new Date());
+  let on = today;
+  const holder = h('div', {}, h('p', { class: 'md-note' }, 'Reading the sky…'));
+  const pick = h('input', { type: 'date', value: on, min: '1800-01-01', max: '2399-12-31' });
+  pick.addEventListener('change', () => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(pick.value)) { on = pick.value; load(); }
+  });
+  const bar = h('div', { class: 'scope-bar' },
+    h('label', { class: 'scope-field' }, h('span', {}, 'Date'), pick),
+    h('button', { class: 'btn sm ghost', onclick: () => { on = today; pick.value = today; load(); } }, 'Today'));
+  const load = async () => {
+    let t;
+    try { t = await api(`/api/profiles/${p.slug}/transits${on === today ? '' : `?on=${on}`}`); } catch (e) {
+      holder.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+      return;
+    }
+    if (!holder.isConnected) return;
+    const lagna = t.natal.lagnaSign;
+    const ss = t.sadeSati;
+    const w = ss.current ?? ss.next;
+    const status = ss.active
+      ? (ss.phase === 'pause' ? 'Running. Saturn has stepped briefly past the 2nd, retrograde, and comes back.' : `Running now, the ${ss.phase} phase.`)
+      : (w ? 'Not running. The next one:' : 'Not running, and none starts in the next 32 years.');
+    holder.replaceChildren(
+      h('div', { class: 'card scroll-x', style: 'max-width:860px' },
+        h('h3', {}, `The grahas on ${on} · from the Moon (${t.natal.moonSign})${lagna ? ` and lagna (${lagna})` : ''}`),
+        h('table', { class: 'data' },
+          h('tr', {}, ['Graha', 'Sign', 'Nakshatra', 'From Moon', lagna ? 'From lagna' : null, 'Leaves sign'].filter(Boolean).map((c) => h('th', {}, c))),
+          t.rows.map((r) => h('tr', {},
+            grahaCell(r.key, r.retro), signCell(r.sign, r.degInSign),
+            h('td', {}, `${r.nakshatra.name} p${r.nakshatra.pada}`),
+            h('td', { class: 'num' }, String(r.fromMoon)),
+            lagna ? h('td', { class: 'num' }, String(r.fromLagna)) : null,
+            h('td', { class: 'num', style: 'white-space:nowrap' }, r.stay.until ? [dt(r.stay.until), ' → ', skySign(r.stay.to)] : '—')))),
+        h('p', { class: 'legend' }, `Houses count whole-sign from the natal Moon${lagna ? ' and lagna' : ''}. Sidereal (Lahiri), mean nodes.${lagna ? '' : ' No birth time, so no lagna column.'}`)),
+      h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, 'Sade Sati'),
+        h('p', { style: 'margin:0 0 8px' }, status, w ? h('strong', {}, ` ${dt(w.start)} → ${dt(w.end)}`) : null),
+        w ? h('table', { class: 'data' },
+          h('tr', {}, ['Phase', 'Saturn in', 'From', 'To'].map((c) => h('th', {}, c))),
+          w.phases.map((ph) => h('tr', { class: ss.active && ss.phase === ph.phase ? 'hl' : '' },
+            h('td', {}, `${cap(ph.phase)} · ${ordinal(ph.house)} from the Moon`),
+            signCell(ph.sign, null),
+            h('td', { class: 'num' }, dt(ph.from)), h('td', { class: 'num' }, dt(ph.to))))) : null,
+        h('p', { class: 'legend' }, `Saturn through the 12th, 1st and 2nd signs from the natal Moon (${ss.moonSign}). A short retrograde step back out counts inside it, so the phases can overlap.`)));
+  };
+  pane.replaceChildren(h('div', {}, bar, holder));
+  load();
+}
+
+// ————— A second person, for the comparisons —————
+// Picked from the desk and remembered per person, so a comparison stays
+// where it was left.
+function personPicker(p, key, onPick) {
+  const others = S.profiles.filter((x) => x.slug !== p.slug).sort((a, b) => a.name.localeCompare(b.name));
+  let other = store.get(`${key}-${p.slug}`, null);
+  if (!others.some((x) => x.slug === other)) other = others[0]?.slug ?? null;
+  const sel = h('select', {}, others.map((x) => h('option', { value: x.slug, ...(x.slug === other ? { selected: '' } : {}) }, x.name)));
+  sel.addEventListener('change', () => { other = sel.value; store.set(`${key}-${p.slug}`, other); onPick(other); });
+  return { el: h('label', { class: 'scope-field' }, h('span', {}, 'With'), sel), get: () => other };
+}
+
+// ————— TROPICAL: the Western view, its year and its comparisons —————
+// Natal (the wheel and positions), the solar return with that year's
+// profection, and synastry with anyone on the desk. Whole-sign houses from
+// the tropical ascendant throughout; the Vedic tabs stay sidereal.
+const tropLabel = (k) => ({ rahu: 'North Node', ketu: 'South Node', asc: 'Ascendant', mc: 'MC' }[k] ?? PLANET_LABELS[k] ?? cap(k));
+const tropPositions = (bodies, asc, title) => h('div', { class: 'card scroll-x' }, h('h3', {}, title),
+  h('table', { class: 'data' },
+    h('tr', {}, ['Point', 'Sign', 'House', ''].map((c) => h('th', {}, c))),
+    asc ? h('tr', {}, h('td', {}, 'Ascendant'), signCell(asc.signName, asc.degInSign), h('td', { class: 'num' }, '1'), h('td', {}, '')) : null,
+    bodies.map((x) => h('tr', {},
+      h('td', { style: 'white-space:nowrap' }, h('span', { class: 'sky-sym', style: `color:${SKY_COLOR[x.key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[x.key] ?? '·'), ` ${tropLabel(x.key)}`),
+      signCell(x.signName, x.degInSign),
+      h('td', { class: 'num' }, x.house ?? '—'),
+      h('td', {}, x.retro ? h('span', { class: 'sky-retro' }, '℞') : '')))));
+
+function tabTropical(pane, p, cast) {
+  let view = store.get('cd-trop-view', 'natal');
+  const body = h('div');
+  const seg = h('div', { class: 'seg' }, [['natal', 'Natal'], ['return', 'Solar return'], ['synastry', 'Synastry']].map(([k, label]) => h('button', {
+    class: k === view ? 'on' : '',
+    onclick: (e) => {
+      view = k;
+      store.set('cd-trop-view', k);
+      [...seg.children].forEach((b) => b.classList.toggle('on', b === e.target));
+      show();
+    },
+  }, label)));
+  const show = () => (view === 'return' ? tropReturn(body, p) : view === 'synastry' ? tropSynastry(body, p) : tropNatal(body, p, cast));
+  pane.replaceChildren(h('div', {}, h('div', { class: 'scope-bar' }, seg), body));
+  show();
+}
+
+function tropNatal(body, p, cast) {
+  const chartBody = h('div');
+  const tr = cast.tropical;
+  if (cast.meta.timeUnknown) chartBody.replaceChildren(h('p', { class: 'warnnote' }, 'The wheel needs a birth time — the ascendant anchors it.'));
+  else {
+    api(`/api/profiles/${p.slug}/wheel.svg`).then((svg) => {
+      chartBody.innerHTML = svg;
+      zoomable(chartBody);
+      chartBody.append(h('p', { class: 'legend' }, 'AC on the left horizon · dashed line = MC · whole-sign cusps'));
+    });
+  }
+  body.replaceChildren(h('div', { class: 'grid2' },
+    h('div', { class: 'card' },
+      h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, 'Tropical wheel'),
+        pngButtons(() => chartBody.querySelector('svg'), `${p.slug}-tropical-wheel`)),
+      chartBody),
+    h('div', {},
+      tropPositions(tr.bodies, tr.ascendant, 'Positions · tropical'),
+      aspectsCard(cast.vedic.aspects, 'Aspects (zodiac-independent)'))));
+}
+
+function tropReturn(body, p) {
+  let year = null;   // null = the year that's running
+  const holder = h('div', {}, h('p', { class: 'md-note' }, 'Casting the return…'));
+  const label = h('strong', { style: 'font-size:14px' });
+  const step = (d) => { if (year) { year += d; load(); } };
+  const bar = h('div', { class: 'scope-bar' },
+    h('button', { class: 'btn sm', title: 'The year before', onclick: () => step(-1) }, '‹'),
+    label,
+    h('button', { class: 'btn sm', title: 'The year after', onclick: () => step(1) }, '›'),
+    h('button', { class: 'btn sm ghost', onclick: () => { year = null; load(); } }, 'This year'));
+  const load = async () => {
+    let r;
+    try { r = await api(`/api/profiles/${p.slug}/solar-return${year ? `?year=${year}` : ''}`); } catch (e) {
+      holder.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+      return;
+    }
+    if (!holder.isConnected) return;
+    year = r.year;
+    label.textContent = `Solar return ${r.year} · the ${ordinal(r.completedYears + 1)} year of life`;
+    const tz = p.birth.tz;
+    const c = r.chart;
+    const wheel = h('div');
+    if (c.ascendant) {
+      api(`/api/profiles/${p.slug}/solar-return.svg?year=${r.year}`).then((svg) => {
+        wheel.innerHTML = svg;
+        zoomable(wheel);
+        wheel.append(h('p', { class: 'legend' }, 'The return cast for the birthplace · AC on the left horizon · whole-sign cusps'));
+      });
+    } else wheel.replaceChildren(h('p', { class: 'warnnote' }, 'No wheel without a birth time: the return moment is uncertain by up to half a day.'));
+    holder.replaceChildren(h('div', { class: 'grid2' },
+      h('div', { class: 'card' },
+        h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, `Return wheel ${r.year}`),
+          pngButtons(() => wheel.querySelector('svg'), `${p.slug}-solar-return-${r.year}`)),
+        wheel),
+      h('div', {},
+        h('div', { class: 'card' }, h('h3', {}, 'The year'),
+          h('dl', { class: 'kv' },
+            [h('dt', {}, 'Starts'), h('dd', {}, zoned(r.start, tz))],
+            [h('dt', {}, 'Ends'), h('dd', {}, zoned(r.end, tz))],
+            c.ascendant ? [h('dt', {}, 'Ascendant'), h('dd', {}, `${c.ascendant.signName} ${dms(c.ascendant.degInSign)} · MC ${c.mc.signName} ${dms(c.mc.degInSign)}`)] : null,
+            r.profection ? [h('dt', {}, 'Profection'), h('dd', {}, `a ${ordinal(r.profection.house)}-house year · ${r.profection.sign}`)] : null,
+            r.profection ? [h('dt', {}, 'Lord of the year'), h('dd', {}, cap(r.profection.lordOfYear))] : null),
+          r.caveats.length ? h('p', { class: 'warnnote', style: 'margin:8px 0 0' }, r.caveats.join(' ')) : null,
+          h('p', { class: 'legend' }, 'Profections move the rising sign one sign a year; the lord of the year is that sign’s traditional ruler.')),
+        tropPositions(c.bodies, c.ascendant, 'Positions at the return'))));
+  };
+  body.replaceChildren(h('div', {}, bar, holder));
+  load();
+}
+
+function tropSynastry(body, p) {
+  const holder = h('div');
+  const picker = personPicker(p, 'cd-syn', () => load());
+  const load = async () => {
+    const other = picker.get();
+    if (!other) { holder.replaceChildren(h('p', { class: 'md-note' }, 'Add a second person to compare charts.')); return; }
+    holder.replaceChildren(h('p', { class: 'md-note' }, 'Comparing…'));
+    let s;
+    try { s = await api(`/api/profiles/${p.slug}/synastry?with=${other}`); } catch (e) {
+      holder.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+      return;
+    }
+    if (!holder.isConnected) return;
+    const nameB = S.profiles.find((x) => x.slug === other)?.name ?? other;
+    const overlay = (list, who, into) => h('div', { class: 'card scroll-x' }, h('h3', {}, `${who}’s planets in ${into}’s houses`),
+      list ? h('table', { class: 'data' },
+        h('tr', {}, ['Point', 'Sign', 'House'].map((c) => h('th', {}, c))),
+        list.map((x) => h('tr', {}, h('td', {}, tropLabel(x.key)), signCell(x.sign, null), h('td', { class: 'num' }, String(x.house)))))
+        : h('p', { class: 'md-note' }, `${into} has no birth time, so there are no houses to place them in.`));
+    holder.replaceChildren(
+      h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, `Aspects between the charts · ${s.aspects.length}, tightest first`),
+        h('table', { class: 'data' },
+          h('tr', {}, [p.name, 'Aspect', nameB, 'Orb'].map((c) => h('th', {}, c))),
+          s.aspects.map((a) => h('tr', {},
+            h('td', {}, tropLabel(a.a)), h('td', { class: 'mono asp-type' }, a.type), h('td', {}, tropLabel(a.b)),
+            h('td', { class: 'num' + (a.orb < 1 ? ' tight' : '') }, dms(a.orb))))),
+        s.caveats.length ? h('p', { class: 'warnnote' }, s.caveats.join('. ') + '.') : null,
+        h('p', { class: 'legend' }, 'Tropical. The Sun and Moon carry a 10° orb, every other point 7°; a pair allows the larger, sextiles half. North Node only.')),
+      h('div', { class: 'grid2 grid-even', style: 'max-width:860px' }, overlay(s.aInB, p.name, nameB), overlay(s.bInA, nameB, p.name)));
+  };
+  body.replaceChildren(h('div', {}, h('div', { class: 'scope-bar' }, picker.el), holder));
+  load();
+}
+
+// ————— COMPATIBILITY (Ashtakoota + Mangal dosha) —————
+// The classical tables score a few kootas by role (the groom's side and the
+// bride's). The desk records no gender, so both readings are computed and the
+// switch picks which one the table shows.
+const fmtPts = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const MANGAL_FROM = { lagna: 'the lagna', moon: 'the Moon', venus: 'Venus' };
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+function tabCompat(pane, p) {
+  const holder = h('div');
+  const picker = personPicker(p, 'cd-match', () => load());
+  let way = 0;   // 0 = this person in the groom's place, 1 = the other person
+  const load = async () => {
+    const other = picker.get();
+    if (!other) { holder.replaceChildren(h('p', { class: 'md-note' }, 'Add a second person to compare charts.')); return; }
+    holder.replaceChildren(h('p', { class: 'md-note' }, 'Comparing…'));
+    let m;
+    try { m = await api(`/api/profiles/${p.slug}/compatibility?with=${other}`); } catch (e) {
+      holder.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+      return;
+    }
+    if (!holder.isConnected) return;
+    const nameB = m.with.name;
+    const reads = m.readings;
+    const same = reads[0].total === reads[1].total && reads[0].kootas.every((k, i) => k.points === reads[1].kootas[i].points);
+    const saveMd = h('button', {
+      class: 'btn sm',
+      onclick: async () => {
+        try {
+          const md = await (await fetch(`/api/profiles/${p.slug}/compatibility.md?with=${other}`)).text();
+          downloadText(md, `${p.slug}-and-${other}-compatibility.md`);
+          toast('Saved to Downloads');
+        } catch (e) { toast('Save failed: ' + e.message); }
+      },
+    }, 'Save .md');
+    const draw = () => {
+      const r = reads[same ? 0 : way];
+      const groom = r.groom === 'a' ? p.name : nameB, bride = r.groom === 'a' ? nameB : p.name;
+      const seg = same ? null : h('div', { class: 'seg' }, reads.map((x, i) => h('button', {
+        class: i === way ? 'on' : '', onclick: () => { way = i; draw(); },
+      }, `${x.groom === 'a' ? p.name : nameB} as groom · ${fmtPts(x.total)}`)));
+      const mrow = (who, d) => h('tr', {},
+        h('td', {}, who),
+        ...['lagna', 'moon', 'venus'].map((k) => h('td', { class: 'num' + (d[k]?.dosha ? ' tight' : '') }, d[k] === null ? '—' : ordinal(d[k].house))),
+        h('td', {}, d.present ? `present, from ${andList(d.from.map((k) => MANGAL_FROM[k]))}` : 'not present'));
+      const mnotes = [...m.mangal.a.notes, ...m.mangal.b.notes];
+      holder.replaceChildren(
+        h('div', { class: 'card scroll-x', style: 'max-width:860px' },
+          h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, `Ashtakoota · ${p.name} and ${nameB}`),
+            h('span', { style: 'display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap' }, seg, saveMd)),
+          h('div', { class: 'compat-total' },
+            h('strong', {}, `${fmtPts(r.total)} / 36`),
+            h('span', { class: 'bar-track' }, h('span', { class: 'bar-fill', style: `width:${(r.total / 36) * 100}%` })),
+            h('span', { class: 'dim' }, same ? 'the same either way round' : `${groom} in the groom’s place, ${bride} in the bride’s`)),
+          h('table', { class: 'data compat-table' },
+            h('tr', {}, ['Koota', 'Points', groom, bride, 'Reads'].map((c) => h('th', {}, c))),
+            r.kootas.map((k) => h('tr', { class: k.points === 0 ? 'zero' : '' },
+              h('td', {}, k.name),
+              h('td', { class: 'num', style: 'white-space:nowrap' }, `${fmtPts(k.points)} / ${k.max}`),
+              h('td', {}, k.groom), h('td', {}, k.bride),
+              h('td', { class: 'dim' }, k.note ?? '')))),
+          m.notes.length ? h('ul', { class: 'compat-notes' }, m.notes.map((n) => h('li', {}, n))) : null,
+          h('p', { class: 'legend' }, m.standard)),
+        h('div', { class: 'card scroll-x', style: 'max-width:860px' }, h('h3', {}, 'Mangal dosha'),
+          h('table', { class: 'data' },
+            h('tr', {}, ['', 'Mars from the lagna', 'from the Moon', 'from Venus', ''].map((c) => h('th', {}, c))),
+            mrow(p.name, m.mangal.a), mrow(nameB, m.mangal.b)),
+          h('p', { style: 'margin:10px 0 0' }, m.mangal.match),
+          mnotes.length ? h('ul', { class: 'compat-notes' }, mnotes.map((n) => h('li', {}, n))) : null,
+          h('p', { class: 'legend' }, m.mangal.rule)));
+    };
+    draw();
+  };
+  pane.replaceChildren(h('div', {}, h('div', { class: 'scope-bar' }, picker.el), holder));
+  load();
+}
+
 async function tabHD(pane, p, cast) {
   const hd = cast.hd;
   if (!hd) {
@@ -1652,11 +1971,17 @@ function tabExport(pane, p) {
     'vedic.md': `/api/profiles/${p.slug}/chart.svg?style=north&standalone=1`,
     'human-design.md': `/api/profiles/${p.slug}/hd.svg?standalone=1`,
     'matrix.md': `/api/profiles/${p.slug}/matrix.svg?standalone=1`,
+    'tropical.md': `/api/profiles/${p.slug}/wheel.svg?standalone=1`,
+    'solar-return.md': `/api/profiles/${p.slug}/solar-return.svg?standalone=1`,
   };
   const views = [
     ['atlas.md', 'Everything — the full intake pack'],
     ['vedic.md', 'Vedic: positions, vargas, dashas, strength, chara'],
     ['dashas.md', 'Vimshottari dasha timeline (with ages)'],
+    ['year.md', 'Varshaphal — the annual chart running now'],
+    ['transits.md', 'Transits today + Sade Sati'],
+    ['tropical.md', 'Tropical positions (Western)'],
+    ['solar-return.md', 'Solar return + profection (Western)'],
     ['human-design.md', 'Human Design'],
     ['matrix.md', 'Matrix of Destiny'],
     ['chart', 'Full JSON'],

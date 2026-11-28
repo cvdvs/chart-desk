@@ -1,12 +1,14 @@
 # Chart Desk
 
 A local, on-device astrology chart engine. It computes **Vedic** (Jyotish),
-**Human Design**, and **Matrix of Destiny** charts for saved people or one-off
-casts, and serves them as a small web app, as clean Markdown packs, and as SVG/PDF
+**tropical**, **Human Design**, and **Matrix of Destiny** charts for saved people
+or one-off casts, and serves them as a small web app, as clean Markdown packs, and as SVG/PDF
 drawings. Everything runs on your own machine — no accounts, no network calls, no
 analytics, nothing leaves the device.
 
 It is deliberately unbranded and utility-first: a workbench, not a product.
+
+![A Vedic birth chart in Chart Desk: the North Indian diamond, the at-a-glance card and the dasha bar](docs/screenshots/vedic.png)
 
 ## What it computes
 
@@ -18,6 +20,20 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   cross, gates, channels, centers, and the four Variables, drawn as a bodygraph.
 - **Matrix of Destiny** — the full octagram, chains, chakra table, and age ring,
   with the calendar dates of every period.
+- **The year** — Varshaphal, the Tajika annual chart: cast for the moment the
+  sidereal Sun returns to its birth degree, with the year's lagna and Muntha, the
+  five candidates for the year lord, and the Mudda dasha that divides the year.
+  Step back and forward through the years.
+- **Transits** — the nine grahas on any date, counted from the natal Moon and lagna,
+  with when each one changes sign, and Sade Sati dated from Saturn's real sign
+  changes, retrograde returns included.
+- **Compatibility** — Ashtakoota, the 36-point guna milan of the two Moons, and
+  Mangal dosha for both people. The classical tables score some kootas by the
+  groom's side and the bride's, and the desk records no gender, so it reads both
+  ways round. Doshas are scored the way the common tools print them; the texts'
+  cancellations are listed beside them, not applied.
+- **Tropical** — the Western view in its own tab: the natal wheel, the solar return
+  with that year's profection, and synastry between any two people on the desk.
 - **The sky right now** — on the dashboard, every body in both zodiacs: sign,
   degree, retrograde, nakshatra and pada, and when each one changes sign.
 - **Research tools** — filter a cohort by category, tag, or *placement*
@@ -27,6 +43,29 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
 Charts degrade honestly: with no birth time, the cast falls back to noon, the
 Human Design chart is withheld (it needs the hour), and house/varga layers carry a
 caveat rather than pretending precision.
+
+## Screenshots
+
+The people in these screenshots are the two fictional samples that ship with the
+app.
+
+| | |
+|---|---|
+| ![The dashboard with the sky right now](docs/screenshots/dashboard.png) | ![The annual chart for one year, in dark mode](docs/screenshots/year.png) |
+| Dashboard, with every body's sign and how long it stays | The year: Varshaphal, its lagna and Muntha |
+| ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people, koota by koota](docs/screenshots/compatibility.png) |
+| Transits on a date, and Sade Sati | Compatibility: Ashtakoota both ways round, and Mangal dosha |
+| ![The Vimshottari dasha timeline with the running periods open, in dark mode](docs/screenshots/dashas.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
+| Vimshottari dashas, the running chain open | Tropical: wheel, solar return, synastry |
+| ![A Human Design bodygraph, in dark mode](docs/screenshots/human-design.png) | ![The Matrix of Destiny octagram and its age ring with dates](docs/screenshots/matrix.png) |
+| Human Design bodygraph | Matrix of Destiny, each period with its dates |
+
+On a phone-sized screen the layout folds into one column, and the sky comes first:
+
+<p>
+<img src="docs/screenshots/phone-sky.png" width="280" alt="The dashboard on a phone, the sky at the top">
+<img src="docs/screenshots/phone-chart.png" width="280" alt="A Vedic chart on a phone, in dark mode">
+</p>
 
 ## Quick start
 
@@ -65,7 +104,8 @@ import/export endpoints.
 ```
 server.mjs         zero-dependency HTTP server (node:http) on 127.0.0.1:4700
 lib/engine/        the math: ephemeris, jyotish, humandesign, matrix, geo
-lib/atlas/         panchanga, jaimini, nakshatra reference data
+lib/atlas/         panchanga, jaimini, nakshatra data, the live sky, transits,
+                   the annual chart, the tropical return and synastry
 lib/svg/           chart renderers (north/south, wheel, bodygraph, octagram)
 lib/md/            the Markdown export layer + bulk research/archive
 ui/                the browser app (vanilla JS, no framework)

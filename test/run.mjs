@@ -608,8 +608,252 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   const cast = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
   const lines = Object.entries(F).filter(([k, fn]) => k.endsWith('Md') && typeof fn === 'function')
     .flatMap(([, fn]) => fn(cast, { name: 'QA Șțăîâ Name' }).split('\n'));
+  {
+    // the timing and tropical exports live in their own modules
+    const { transitsFor } = await import('../lib/atlas/transits.mjs');
+    const { varshaphal } = await import('../lib/atlas/varshaphal.mjs');
+    const { tropicalReturn, synastry } = await import('../lib/atlas/tropical.mjs');
+    const TM = await import('../lib/md/timing.mjs');
+    const TR = await import('../lib/md/tropical.mjs');
+    const other = castAll({ date: '1975-11-02', time: '06:15', lat: 51.5074, lon: -0.1278, tz: 'Europe/London' });
+    lines.push(...[
+      TM.transitsMd(transitsFor(cast, new Date('2026-11-28T12:00:00Z')), { name: 'QA Șțăîâ Name' }),
+      TM.yearMd(varshaphal(cast, 2026), { name: 'QA Șțăîâ Name' }, 'America/New_York'),
+      TR.solarReturnMd(tropicalReturn(cast, 2026), { name: 'QA Șțăîâ Name' }, 'America/New_York'),
+      TR.synastryMd(synastry(cast, other), 'QA Șțăîâ Name', 'Other'),
+      (await import('../lib/md/compat.mjs')).compatMd((await import('../lib/atlas/compat.mjs')).compatibility(cast, other, 'QA Șțăîâ Name', 'Other'), 'QA Șțăîâ Name', 'Other'),
+    ].join('\n').split('\n'));
+  }
   ok(lines.length > 300 && !garbled(lines.map((l) => pdfText(l.replace(/\*\*/g, '')))), `pdf: all ${lines.length} lines of every export print cleanly`);
   ok(/splitTextToSize\(pdfText\(/.test(src) && (src.match(/doc\.text\(pdfText\(/g) ?? []).length === 2, 'pdf: the body and both header lines go through pdfText');
+}
+
+// ————— 6h · timing: transits, Sade Sati, the annual chart (2026-11-28) —————
+{
+  const { ingresses } = await import('../lib/atlas/sky.mjs');
+  const { transitsFor, sadeSati } = await import('../lib/atlas/transits.mjs');
+  const { varshaphal, runningYear, solarReturn, sunSidereal, sunTropical, TROPICAL_YEAR } = await import('../lib/atlas/varshaphal.mjs');
+  const { transitsMd, yearMd } = await import('../lib/md/timing.mjs');
+  const day = (iso) => iso.slice(0, 10);
+
+  // Saturn's sidereal (Lahiri) sign changes 2020–2027: the most widely published
+  // transit dates in Jyotish, retrograde re-entries included
+  const sat = ingresses('saturn', Date.UTC(2020, 0, 1), Date.UTC(2027, 11, 31)).map((x) => `${day(x.at)} ${x.to}`);
+  const want = ['2020-01-24 Capricorn', '2022-04-29 Aquarius', '2022-07-12 Capricorn', '2023-01-17 Aquarius', '2025-03-29 Pisces', '2027-06-03 Aries', '2027-10-19 Pisces'];
+  ok(want.every((w, i) => sat[i] === w), `transits: Saturn's sidereal ingresses land on the published days (${sat.slice(0, 7).join(', ')})`);
+
+  // Sade Sati: first entry into the 12th from the Moon → last exit from the 2nd,
+  // a retrograde step back out counted inside it
+  const aq = sadeSati(10, Date.parse('2026-11-28'));
+  ok(aq.active && aq.phase === 'setting' && day(aq.current.start) === '2020-01-24' && day(aq.current.end) === '2028-02-23',
+    `sade sati: Moon in Aquarius runs 2020-01-24 → 2028-02-23, setting now (${aq.phase}: ${day(aq.current.start)} → ${day(aq.current.end)})`);
+  ok(day(aq.current.phases[0].to) === '2023-01-17' && day(aq.current.phases[1].from) === '2022-04-29',
+    'sade sati: the rising and peak phases overlap through Saturn’s retrograde back into Capricorn');
+  ok(sadeSati(10, Date.parse('2027-07-15')).phase === 'pause', 'sade sati: briefly past the 2nd (retrograde to come) reads as a pause, not an end');
+  const after = sadeSati(10, Date.parse('2028-03-01'));
+  ok(!after.active && after.next && Number(after.next.start.slice(0, 4)) >= 2048, `sade sati: after it ends, the next one is a Saturn cycle away (${after.next && day(after.next.start)})`);
+  const pi = sadeSati(11, Date.parse('2026-11-28'));
+  ok(pi.active && pi.phase === 'peak' && day(pi.current.start) === '2022-04-29' && day(pi.current.end) === '2030-04-17',
+    `sade sati: Moon in Pisces runs 2022-04-29 → 2030-04-17, at its peak now (${day(pi.current.start)} → ${day(pi.current.end)})`);
+
+  // transits: houses counted whole-sign from the natal Moon and lagna
+  const ref = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
+  const tr = transitsFor(ref, new Date('2026-11-28T12:00:00Z'));
+  const satRow = tr.rows.find((r) => r.key === 'saturn');
+  ok(tr.natal.moonSign === 'Aquarius' && satRow.sign === 'Pisces' && satRow.fromMoon === 2 && satRow.fromLagna === 7,
+    `transits: Saturn in Pisces is 2nd from an Aquarius Moon and 7th from a Virgo lagna (${satRow.fromMoon}, ${satRow.fromLagna})`);
+  ok(tr.rows.length === 9 && tr.rows.every((r) => r.stay.until && r.nakshatra?.name), 'transits: nine grahas, each with its nakshatra and when it leaves its sign');
+  const noonTr = transitsFor(castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.006, tz: 'America/New_York' }), new Date('2026-11-28T12:00:00Z'));
+  ok(noonTr.natal.lagnaSign === null && noonTr.rows.every((r) => r.fromLagna === null), 'transits: no birth time, no lagna column');
+
+  // the annual chart: the sidereal Sun back at its exact natal degree
+  const y = varshaphal(ref, 2026);
+  const natalSid = ref.vedic.planets.find((p) => p.body === 'sun').siderealLon;
+  ok(Math.abs(sunSidereal(Date.parse(y.start)) - natalSid) * 3600 < 1 && Math.abs(sunSidereal(Date.parse(y.end)) - natalSid) * 3600 < 1,
+    'year: the sidereal Sun at both returns is within 1″ of its natal degree');
+  // later than the tropical return by the ayanamsa's growth (~50.3″ a year) at the Sun's speed that day
+  const trop = solarReturn(ref.tropical.bodies.find((b) => b.key === 'sun').lon, Date.parse(ref.meta.utc) + 36 * TROPICAL_YEAR, sunTropical);
+  const speed = ref.vedic.planets.find((p) => p.body === 'sun').speed;
+  const expectMin = (36 * 50.29 / 3600 / speed) * 1440;
+  const gotMin = (Date.parse(y.start) - trop) / 60e3;
+  ok(Math.abs(gotMin - expectMin) / expectMin < 0.03, `year: the sidereal return lands ~${Math.round(expectMin)} min after the tropical one at 36 (got ${gotMin.toFixed(0)})`);
+  ok(y.completedYears === 36 && y.muntha.sign === 'Virgo' && y.muntha.house === 11 && y.lagna.sign === 'Scorpio',
+    `year: Muntha = natal lagna + 36 signs = Virgo, 11th from a Scorpio year lagna (${y.muntha.sign}, ${y.muntha.house}, ${y.lagna.sign})`);
+  // the return falls either side of the mean-year estimate, so check several years
+  const turns = [1991, 2000, 2013, 2026, 2040].every((yr) => {
+    const st = Date.parse(varshaphal(ref, yr).start);
+    return runningYear(ref, st - 60e3) === yr - 1 + (yr === 1991 ? 1 : 0) && runningYear(ref, st + 60e3) === yr;
+  });
+  ok(turns, 'year: the running year turns over at the return itself (1991, 2000, 2013, 2026, 2040)');
+  const noonY = varshaphal(castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.006, tz: 'America/New_York' }), 2026);
+  ok(noonY.lagna === null && noonY.muntha === null && noonY.caveats.length === 1, 'year: no birth time withholds the year lagna and Muntha, and says why');
+  let threw = false; try { varshaphal(ref, 1990); } catch (e) { threw = /bad year/.test(e.message); }
+  ok(threw, 'year: the birth year itself has no annual chart (a bad request, not a crash)');
+
+  // published annual charts: P.V.R. Narasimha Rao, Vedic Astrology: An Integrated Approach (2000),
+  // ch. 27–30, cast in JHora. Return moments within 45 s; lagna, Muntha and the five year-lord
+  // candidates exactly as printed.
+  const { muddaParts, TRI_RASI } = await import('../lib/atlas/varshaphal.mjs');
+  // the tri-rasi lords, sign by sign, day / night, as Rao prints them (Table 73 = Nilakanthi 1.60)
+  const triRasi = 'Sun Jupiter|Venus Moon|Saturn Mercury|Venus Mars|Jupiter Sun|Moon Venus|Mercury Saturn|Mars Venus|Saturn Saturn|Mars Mars|Jupiter Jupiter|Moon Moon';
+  const up = (w) => w[0].toUpperCase() + w.slice(1);
+  ok(TRI_RASI.day.map((d, i) => `${up(d)} ${up(TRI_RASI.night[i])}`).join('|') === triRasi, 'year: the tri-rasi table matches the published one, all twelve signs by day and night');
+  const IST = 'Asia/Kolkata';
+  const istOf = (iso) => new Date(Date.parse(iso) + 5.5 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
+  const near = (iso, want) => Math.abs(Date.parse(iso) - Date.parse(`${want.replace(' ', 'T')}+05:30`)) <= 45e3;
+  const e118 = castAll({ date: '1967-03-08', time: '17:40', lat: 26.3, lon: 73.0667, tz: IST });
+  const y93 = varshaphal(e118, 1993), y00 = varshaphal(e118, 2000);
+  ok(near(y93.start, '1993-03-08 09:36:18') && near(y00.start, '2000-03-08 04:41:21'),
+    `year: Rao's example 118 returns at 09:36:18 (1993) and 04:41:21 (2000) IST (${istOf(y93.start)}, ${istOf(y00.start)})`);
+  const lords = (y) => y.yearLords.candidates.map((c) => c.lord).join(' ');
+  ok(y00.lagna.sign === 'Capricorn' && y00.muntha.sign === 'Taurus' && !y00.yearLords.day && lords(y00) === 'venus sun saturn mars jupiter',
+    `year: example 120 (2000) is a night return, Capricorn rising, Muntha Taurus, candidates Venus, Sun, Saturn, Mars, Jupiter (${lords(y00)})`);
+  const e122 = castAll({ date: '1972-06-01', time: '04:16', lat: 16.25, lon: 81.2, tz: IST });
+  const y122 = varshaphal(e122, 1993);
+  ok(near(y122.start, '1993-06-01 13:30:04') && y122.lagna.sign === 'Virgo' && y122.muntha.sign === 'Capricorn' && y122.yearLords.candidates.some((c) => c.lord === 'mercury'),
+    `year: example 122 (1993) returns at 13:30:04 IST, Virgo rising, Muntha Capricorn, Mercury among the candidates (${istOf(y122.start)})`);
+  // the Mudda dasha: Hayanaratna 7.9's own example (Rohini with a third left, the 8th year) in 360 parts
+  const parts = muddaParts(3, 7, 1 / 3).map((x) => `${x.lord.slice(0, 2)} ${+x.parts.toFixed(6)}`).join(' ');
+  ok(parts === 've 20 su 18 mo 30 ma 21 ra 54 ju 48 sa 57 me 51 ke 21 ve 40', `mudda: the Hayanaratna example's 360 parts (${parts})`);
+  // Rao's example 122: Rahu's balance (0.79 × 54 parts) runs 1 Jun to 14 Jul 1993, then Jupiter
+  const md = y122.mudda.periods;
+  ok(md[0].lord === 'rahu' && md[0].part === 'balance' && istOf(md[0].end).startsWith('1993-07-14') && md[1].lord === 'jupiter',
+    `mudda: example 122's Rahu balance ends on 14 Jul 1993, then Jupiter (${istOf(md[0].end)})`);
+  ok(md.length === 10 && md[0].start === y122.start && md[9].end === y122.end && md[9].lord === 'rahu' && md[9].part === 'rest'
+    && md.every((m, i) => i === 0 || m.start === md[i - 1].end), 'mudda: ten periods fill the year edge to edge, the first lord’s rest closing it');
+  // the five candidates against Prokerala's published report (17 Feb 1990, 10:00, Kottayam; 2024)
+  const pk = varshaphal(castAll({ date: '1990-02-17', time: '10:00', lat: 9.5916, lon: 76.5222, tz: IST }), 2024);
+  ok(!pk.yearLords.day && pk.muntha.sign === 'Aquarius' && pk.lagna.sign === 'Sagittarius' && lords(pk) === 'saturn mars jupiter saturn venus',
+    `year: Prokerala's 2024 sample: night, Sagittarius rising, Muntha Aquarius, candidates Saturn, Mars, Jupiter, Saturn, Venus (${lords(pk)})`);
+  ok(noonY.mudda === null && noonY.yearLords === null, 'year: no birth time withholds the Mudda dasha and the candidates too');
+
+  // the exports read cleanly
+  ok(/\| Saturn ℞ \| Pisces \|/.test(transitsMd(tr, { name: 'QA' })) || /\| Saturn \| Pisces \|/.test(transitsMd(tr, { name: 'QA' })), 'transits.md: the table carries each graha');
+  const ymd = yearMd(y, { name: 'QA' }, 'America/New_York');
+  ok(ymd.includes('**Muntha:** Virgo, in the 11th') && ymd.includes('## Mudda dasha') && ymd.includes('## Year-lord candidates'), 'year.md: states the Muntha, the Mudda dasha and the candidates');
+}
+
+// ————— 6i · the Tropical tab: solar return, profections, synastry (2026-11-28) —————
+{
+  const { tropicalAt, tropicalReturn, runningReturnYear, crossAspects, synastry } = await import('../lib/atlas/tropical.mjs');
+  const { sunTropical } = await import('../lib/atlas/varshaphal.mjs');
+  const { solarReturnMd, synastryMd } = await import('../lib/md/tropical.mjs');
+  const NY = { lat: 40.7128, lon: -74.006, tz: 'America/New_York' };
+  const a = castAll({ date: '1990-06-15', time: '14:30', ...NY });
+  const b = castAll({ date: '1975-11-02', time: '06:15', lat: 51.5074, lon: -0.1278, tz: 'Europe/London' });
+  const noon = castAll({ date: '1990-06-15', time: null, timeUnknown: true, ...NY });
+
+  // the chart-at-any-moment helper agrees with the natal tropical view exactly
+  const at = tropicalAt(new Date(a.meta.utc), NY.lat, NY.lon);
+  const same = at.bodies.every((x) => {
+    const n = a.tropical.bodies.find((y) => y.key === x.key);
+    return n && Math.abs(n.lon - x.lon) < 1e-9 && n.house === x.house && n.sign === x.sign;
+  });
+  ok(same && Math.abs(at.ascendant.lon - a.tropical.ascendant.lon) < 1e-9 && Math.abs(at.mc.lon - a.tropical.mc.lon) < 1e-9,
+    'tropical: a chart cast for the birth moment matches the natal tropical positions, angles and houses');
+
+  // the solar return: the tropical Sun back on its natal degree, at both ends of the year
+  const natalSun = a.tropical.bodies.find((x) => x.key === 'sun').lon;
+  const r = tropicalReturn(a, 2026);
+  const arc = (ms) => Math.abs(((sunTropical(ms) - natalSun + 540) % 360) - 180) * 3600;
+  ok(arc(Date.parse(r.start)) < 1 && arc(Date.parse(r.end)) < 1, `solar return: the Sun is within 1″ of its natal degree at both returns (${arc(Date.parse(r.start)).toFixed(3)}″)`);
+  ok(r.start.slice(0, 10) === '2026-06-15' && r.completedYears === 36, `solar return: 2026's return falls on the birthday (${r.start})`);
+  // profections: the rising sign moved one sign per completed year, traditional rulers
+  ok(r.profection.house === 1 && r.profection.sign === 'Libra' && r.profection.lordOfYear === 'venus',
+    `profection: at 36 the year returns to the rising sign, Libra, lord Venus (${r.profection.house}, ${r.profection.sign}, ${r.profection.lordOfYear})`);
+  const r27 = tropicalReturn(a, 2027);
+  ok(r27.profection.house === 2 && r27.profection.sign === 'Scorpio' && r27.profection.lordOfYear === 'mars',
+    'profection: at 37, a 2nd-house Scorpio year ruled by Mars (traditional, not Pluto)');
+  const turns = [1991, 2000, 2013, 2026, 2040].every((yr) => {
+    const st = Date.parse(tropicalReturn(a, yr).start);
+    return runningReturnYear(a, st - 60e3) === yr - 1 + (yr === 1991 ? 1 : 0) && runningReturnYear(a, st + 60e3) === yr;
+  });
+  ok(turns, 'solar return: the running year turns over at the return itself (1991, 2000, 2013, 2026, 2040)');
+  const rn = tropicalReturn(noon, 2026);
+  ok(rn.chart.ascendant === null && rn.profection === null && rn.caveats.length === 1, 'solar return: no birth time withholds the angles and the profection, and says why');
+  let threw = false; try { tropicalReturn(a, 1990); } catch (e) { threw = /bad year/.test(e.message); }
+  ok(threw, 'solar return: the birth year itself has none (a bad request, not a crash)');
+
+  // synastry: each pair once, North Node only, within the natal grid's orbs
+  const s = synastry(a, b);
+  const radius = (k) => (k === 'sun' || k === 'moon' ? 10 : 7);
+  const keyOf = (x) => `${x.a}|${x.b}|${x.type}`;
+  ok(s.aspects.length > 20 && new Set(s.aspects.map(keyOf)).size === s.aspects.length, `synastry: ${s.aspects.length} aspects, no pair listed twice`);
+  ok(s.aspects.every((x) => x.a !== 'ketu' && x.b !== 'ketu'), 'synastry: the South Node is left out (it only mirrors the North)');
+  ok(s.aspects.every((x) => x.orb <= Math.max(radius(x.a), radius(x.b)) * (x.type === 'sextile' ? 0.5 : 1) + 1e-9), 'synastry: every aspect is inside its orb');
+  ok(s.aspects.every((x, i) => i === 0 || s.aspects[i - 1].orb <= x.orb), 'synastry: tightest first');
+  const back = synastry(b, a);
+  ok(back.aspects.length === s.aspects.length && back.aspects.every((x) => s.aspects.some((y) => y.a === x.b && y.b === x.a && y.type === x.type)),
+    'synastry: the same aspects whichever person comes first');
+  ok(!s.aspects.some((x) => ['asc', 'mc'].includes(x.a) && ['asc', 'mc'].includes(x.b)), 'synastry: no angle-to-angle contacts');
+  const sunA = a.tropical.bodies.find((x) => x.key === 'sun');
+  ok(s.aInB.length === 11 && s.aInB.find((x) => x.key === 'sun').house === ((sunA.sign - b.tropical.ascendant.sign + 12) % 12) + 1,
+    'synastry: the house overlay counts whole signs from the other person’s ascendant');
+  const sn = synastry(a, noon);
+  ok(sn.aInB === null && sn.bInA !== null && sn.caveats.length === 1, 'synastry: no birth time on one side, no overlay into that chart, and it says so');
+  ok(crossAspects(a.tropical, a.tropical).some((x) => x.a === 'sun' && x.b === 'sun' && x.orb === 0), 'synastry: a chart against itself puts each body conjunct its own place');
+
+  ok(solarReturnMd(r, { name: 'QA' }, 'America/New_York').includes('**Profection:** a 1st-house year · Libra'), 'solar-return.md: states the profection');
+  ok(synastryMd(s, 'River', 'Nadia').includes(`## Aspects (${s.aspects.length}, tightest first)`), 'synastry.md: carries every aspect');
+}
+
+// ————— 6j · compatibility: Ashtakoota and Mangal dosha (2026-11-28) —————
+{
+  const { ashtakoota, compatibility, YONI_POINTS, grahaMaitri } = await import('../lib/atlas/compat.mjs');
+  const { compatMd } = await import('../lib/md/compat.mjs');
+  const { SIGN_LORDS, SIGNS } = await import('../lib/engine/jyotish.js');
+  const NAKS = ['Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra', 'Punarvasu', 'Pushya', 'Ashlesha',
+    'Magha', 'Purva Phalguni', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+    'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati'];
+  const moon = (nak, sign, deg = 10) => ({ nak: NAKS.indexOf(nak), sign: SIGNS.indexOf(sign), deg, lord: SIGN_LORDS[SIGNS.indexOf(sign)] });
+
+  // published scores, groom first, koota by koota (Varna Vashya Tara Yoni Maitri Gana Bhakoot Nadi)
+  const fixtures = [
+    ['Prokerala’s sample report', moon('Magha', 'Leo'), moon('Ashwini', 'Aries'), [1, 0, 3, 2, 5, 1, 0, 8], 20],
+    ['AstroSage’s published match', moon('Rohini', 'Taurus'), moon('Krittika', 'Aries', 28), [0, 2, 3, 2, 3, 0, 0, 0], 10],
+    ['RoxyAPI’s sample', moon('Anuradha', 'Scorpio'), moon('Jyeshtha', 'Scorpio', 20), [1, 2, 3, 4, 5, 0, 7, 8], 30],
+    ['Divine API’s docs (one Moon twice)', moon('Bharani', 'Aries', 20), moon('Bharani', 'Aries', 20), [1, 2, 3, 4, 5, 6, 7, 0], 28],
+  ];
+  for (const [src, g, b, k, total] of fixtures) {
+    const r = ashtakoota(g, b);
+    ok(r.total === total && r.kootas.every((x, i) => x.points === k[i]), `ashtakoota: ${src} scores ${total}, koota by koota (${r.kootas.map((x) => x.points).join(' ')})`);
+  }
+
+  // the tables themselves
+  ok(YONI_POINTS.every((row, i) => row.every((v, j) => v === YONI_POINTS[j][i])), 'yoni: the table is symmetric');
+  const zeros = [];
+  YONI_POINTS.forEach((row, i) => row.forEach((v, j) => { if (v === 0 && i < j) zeros.push(`${i}-${j}`); }));
+  ok(zeros.join(' ') === '0-8 1-13 2-11 3-12 4-10 5-6 7-9', `yoni: only the seven classical enemy pairs score 0 (${zeros.join(' ')})`);
+  const L = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
+  const gm = L.map((a) => L.map((b) => grahaMaitri(a, b).points).join(' ')).join(' | ');
+  ok(gm === '5 5 5 4 5 0 0 | 5 5 4 1 4 0.5 0.5 | 5 4 5 0.5 5 3 0.5 | 4 1 0.5 5 0.5 5 4 | 5 4 5 0.5 5 0.5 3 | 0 0.5 3 5 0.5 5 5 | 0 0.5 0.5 4 3 5 5',
+    'graha maitri: the seven lords score as the published table, half points included');
+  let taraMin = 3;
+  for (let i = 0; i < 27; i++) for (let j = 0; j < 27; j++) {
+    taraMin = Math.min(taraMin, ashtakoota({ ...moon('Ashwini', 'Aries'), nak: i }, { ...moon('Ashwini', 'Aries'), nak: j }).kootas[2].points);
+  }
+  ok(taraMin === 1.5, 'tara: across all 729 pairs it scores 1.5 or 3, never 0 (a bad count one way is a good one the other)');
+  const swap = [ashtakoota(moon('Magha', 'Leo'), moon('Ashwini', 'Aries')), ashtakoota(moon('Ashwini', 'Aries'), moon('Magha', 'Leo'))];
+  ok(swap[0].kootas[5].points === 1 && swap[1].kootas[5].points === 0, 'gana: scored by role, a Rakshasa groom with a Deva bride 1, the other way round 0');
+  const vs = (deg) => ashtakoota(moon('Purva Ashadha', 'Sagittarius', deg), moon('Rohini', 'Taurus')).kootas[1].groom;
+  ok(vs(14.9) === 'Manava' && vs(15.1) === 'Chatushpada', 'vashya: a Sagittarius Moon is human to 15°, four-legged after');
+
+  // two charts: both readings, Mangal dosha from the lagna, Moon and Venus
+  const NY = { lat: 40.7128, lon: -74.006, tz: 'America/New_York' };
+  const A = castAll({ date: '1990-06-15', time: '14:30', ...NY });
+  const B = castAll({ date: '1975-11-02', time: '06:15', lat: 51.5074, lon: -0.1278, tz: 'Europe/London' });
+  const m = compatibility(A, B, 'River', 'Nadia');
+  ok(m.readings.map((r) => r.groom).join() === 'a,b' && m.readings.every((r) => r.kootas.length === 8 && r.total === r.kootas.reduce((s, k) => s + k.points, 0)),
+    'compatibility: both readings, eight kootas each, totals add up');
+  // River: Mars in Pisces, 7th from a Virgo lagna, 2nd from an Aquarius Moon, 12th from Venus in Aries
+  const ma = m.mangal.a;
+  ok(ma.lagna.house === 7 && ma.moon.house === 2 && ma.venus.house === 12 && ma.present && ma.from.join() === 'lagna,moon,venus',
+    `mangal: Mars 7th from the lagna, 2nd from the Moon, 12th from Venus (${ma.lagna.house}, ${ma.moon.house}, ${ma.venus.house})`);
+  const noon = castAll({ date: '1990-06-15', time: null, timeUnknown: true, ...NY });
+  const mn = compatibility(noon, B, 'River', 'Nadia');
+  ok(mn.mangal.a.lagna === null && mn.notes.some((n) => n.startsWith('River has no birth time')), 'compatibility: no birth time, no lagna for Mangal dosha, and a note on where the Moon could be');
+  const md = compatMd(m, 'River', 'Nadia');
+  ok(md.startsWith('# Compatibility — River and Nadia') && md.includes('## Mangal dosha') && md.includes('| Nadi |'), 'compatibility.md: both people, the kootas and Mangal dosha');
 }
 
 // ————— 7 · API end-to-end on a throwaway port —————
@@ -793,6 +1037,40 @@ await new Promise((resolve) => {
       r = await j('/api/profiles/river-okafor/matrix');
       ok(r.status === 200 && r.body.ageRing[3].corner.start === '2020-06-15' && r.body.ageRing[3].points[0].end === '2022-12-15',
         'api: the matrix view carries the ring dates');
+      r = await j('/api/profiles/river-okafor/year?year=2026');
+      ok(r.status === 200 && r.body.year === 2026 && r.body.muntha?.sign === 'Virgo' && !('chart' in r.body), 'api: the year view (lean JSON, no raw chart)');
+      r = await j('/api/profiles/river-okafor/year.svg?year=2026');
+      ok(r.status === 200 && r.body.startsWith('<svg'), 'api: the annual chart draws');
+      r = await j('/api/profiles/river-okafor/year?year=1800');
+      ok(r.status === 400, 'api: a year before birth is a 400');
+      r = await j('/api/profiles/river-okafor/transits?on=2026-11-28');
+      ok(r.status === 200 && r.body.rows.length === 9 && r.body.sadeSati?.active, 'api: transits on a given day (Sade Sati running for an Aquarius Moon)');
+      r = await j('/api/profiles/river-okafor/transits?on=nope');
+      ok(r.status === 400, 'api: a bad transit date is a 400');
+      r = await j('/api/profiles/river-okafor/solar-return?year=2026');
+      ok(r.status === 200 && r.body.profection?.sign === 'Libra' && r.body.chart?.ascendant, 'api: the solar return with its profection');
+      r = await j('/api/profiles/river-okafor/solar-return.svg?year=2026');
+      ok(r.status === 200 && r.body.startsWith('<svg'), 'api: the solar return wheel draws');
+      r = await j('/api/profiles/river-okafor/synastry?with=nadia-fournier');
+      ok(r.status === 200 && r.body.with?.name === 'Nadia Fournier' && r.body.aspects.length > 20 && r.body.aInB?.length === 11, 'api: synastry with a second saved person');
+      r = await j('/api/profiles/river-okafor/synastry');
+      ok(r.status === 400, 'api: synastry without with= is a 400');
+      r = await j('/api/profiles/river-okafor/synastry?with=nobody-here');
+      ok(r.status === 404, 'api: synastry with an unknown person is a 404');
+      r = await j('/api/profiles/river-okafor/synastry.md?with=nadia-fournier');
+      ok(r.status === 200 && r.body.startsWith('# Synastry — River Okafor and Nadia Fournier'), 'api: synastry.md names both people');
+      r = await j('/api/cast/solar-return.md?date=1990-06-15&time=14:30&lat=40.7128&lon=-74.006&tz=America/New_York&year=2027');
+      ok(r.status === 200 && r.body.includes('a 2nd-house year · Scorpio'), 'api: an ad-hoc cast has a solar return too');
+      r = await j('/api/profiles/river-okafor/compatibility?with=nadia-fournier');
+      ok(r.status === 200 && r.body.with?.name === 'Nadia Fournier' && r.body.readings?.length === 2 && r.body.mangal?.a, 'api: compatibility with a second saved person');
+      r = await j('/api/profiles/river-okafor/compatibility.md?with=nadia-fournier');
+      ok(r.status === 200 && r.body.startsWith('# Compatibility — River Okafor and Nadia Fournier'), 'api: compatibility.md names both people');
+      r = await j('/api/profiles/river-okafor/compatibility');
+      ok(r.status === 400, 'api: compatibility without with= is a 400');
+      r = await j('/api/profiles/river-okafor/compatibility?with=nobody-here');
+      ok(r.status === 404, 'api: compatibility with an unknown person is a 404');
+      r = await j('/api/profiles/river-okafor/tropical.md');
+      ok(r.status === 200 && r.body.startsWith('# Tropical positions — River Okafor'), 'api: tropical.md');
       r = await j('/api/sky');
       ok(r.status === 200 && r.body.vedic?.length === 9 && r.body.tropical?.length === 11
         && r.body.vedic.every((x) => x.stay?.until && x.nakshatra?.until), 'api: /api/sky — both zodiacs, every body with its stay');

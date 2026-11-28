@@ -66,6 +66,68 @@ GET /api/profiles/:slug/human-design.md
 GET /api/profiles/:slug/matrix.md
 GET /api/profiles/:slug/dashas.md          Vimshottari dasha timeline (MD + AD, with ages)
 
+## Timing and comparison — the year, the sky against a chart, two charts together
+
+GET /api/profiles/:slug/year?year=2026     Varshaphal (the Tajika annual chart): cast for the
+                                           moment the sidereal Sun returns to its natal degree
+                                           (Lahiri), at the birthplace. Year lagna, Muntha
+                                           (natal lagna + one sign per completed year: its
+                                           house from the year lagna and its lord), the nine
+                                           grahas with houses, the five year-lord candidates
+                                           (Muntha lord, natal and year lagna lords, tri-rasi
+                                           lord, the Sun's or Moon's sign lord by day or night;
+                                           listed, not picked), and the Mudda dasha (periods
+                                           as shares of the year, return to return). No `year`
+                                           = the year running now. No birth time: the lagna,
+                                           Muntha, candidates and Mudda are withheld and the
+                                           caveat says why.
+GET /api/profiles/:slug/year.md            the same, as Markdown
+GET /api/profiles/:slug/year.svg?year=2026&style=north|south   the annual chart drawn
+GET /api/profiles/:slug/transits?on=2026-11-28
+                                           gochara: the nine grahas on that day (sidereal, mean
+                                           nodes), each counted whole-sign from the natal Moon
+                                           and lagna, with when it leaves its sign. Plus Sade
+                                           Sati, dated from Saturn's actual sign changes (12th,
+                                           1st, 2nd from the Moon; a retrograde step back out
+                                           counts inside it, so phases can overlap). `on`
+                                           defaults to today. (It is `on`, not `date`: on
+                                           /api/cast, `date` is the birth date.)
+GET /api/profiles/:slug/transits.md        the same, as Markdown
+GET /api/profiles/:slug/compatibility?with=<slug>
+                                           Ashtakoota (the 36-point guna milan of the two sidereal
+                                           Moons) and Mangal dosha for both. `readings` holds both
+                                           ways round (groom: 'a' = this profile in the groom's
+                                           place, 'b' = the other): Varna, Vashya and Gana score by
+                                           role and the desk records no gender. Each koota: points,
+                                           max, each side's value and what it reads. Doshas score 0
+                                           as the tools print them; the texts' cancellations come
+                                           back in `notes`, never applied. Mangal dosha: Mars in the
+                                           1st, 2nd, 4th, 7th, 8th or 12th from the lagna, Moon and
+                                           Venus, with Raman's exceptions listed. `with` is required
+                                           (400); an unknown slug is a 404.
+GET /api/profiles/:slug/compatibility.md?with=<slug>   the same, as Markdown
+
+## Tropical — the solar return and synastry
+
+GET /api/profiles/:slug/tropical.md        tropical positions, as Markdown
+GET /api/profiles/:slug/solar-return?year=2026
+                                           the tropical solar return, cast for the birthplace,
+                                           with that year's profection: the rising sign moved
+                                           one sign per completed year, and its traditional
+                                           ruler as the lord of the year. No `year` = the one
+                                           running now. No birth time: angles, houses and the
+                                           profection are withheld.
+GET /api/profiles/:slug/solar-return.md    the same, as Markdown
+GET /api/profiles/:slug/solar-return.svg?year=2026   the return as a wheel (needs a birth time)
+GET /api/profiles/:slug/synastry?with=<slug>
+                                           two saved people compared: every aspect between the
+                                           charts, tightest first (the natal grid's orbs: the
+                                           Sun and Moon 10°, everything else 7°, sextiles half;
+                                           North Node only), and each one's planets in the
+                                           other's whole-sign houses. `with` is required (400);
+                                           an unknown slug is a 404.
+GET /api/profiles/:slug/synastry.md?with=<slug>   the same, as Markdown
+
 ## Chart drawings (SVG)
 
 GET /api/profiles/:slug/chart.svg?style=north|south&varga=1&outers=0&standalone=1
@@ -154,6 +216,8 @@ FIELD PATHS (used by both `where` and `columns`)
 
 GET /api/cast?date=1990-06-15&time=14:30&lat=40.7128&lon=-74.006&tz=America/New_York&place=New+York
 GET /api/cast/atlas.md?…                   same views as profiles: /api/cast/<view>
+GET /api/cast/year?…&year=2026             the timing and tropical views too (synastry and its
+                                           `with=` name a saved person to compare against)
 GET /api/cast/chart.svg?…&style=south&varga=9
 GET /api/cities?q=lond                     city search (GeoNames, on-device)
 
