@@ -387,6 +387,121 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     ok(crowded > 0, `charts: crowded cells actually present in the fixtures (${crowded})`);
     ok(mismatches === 0, `charts: every label lands in its own sign's cell (${mismatches} cells off)`);
   }
+
+  // South Indian geometry, measured on the ACTUAL SVG, one crowded sign at a
+  // time: 1–12 bodies in each of the twelve cells, with the lagna there, for
+  // the widest D1 labels ("Su 24°ʀ") and for varga labels ("Su"); every other
+  // chart standalone, page background included. Text boxes use the monospace
+  // advance (0.6em) and the full em in height.
+  // - Labels: all drawn, inside their cell, clear of the sign's glyph and
+  //   name, the house number, La and each other. Three bodies in one sign
+  //   used to put the top label on the sign's name (2026-12-03).
+  // - Lagna corner: "La" sits inside the triangle its stroke cuts off, and
+  //   the stroke clears every other mark and label. With 33-unit legs the
+  //   stroke ran into the "a" (2026-12-04).
+  // - Grid: the center box's four edges are drawn, no line runs through the
+  //   box, and nothing painted after the grid comes within a pixel of those
+  //   edges. A panel-colored square over a full grid sat 0.25 units inside
+  //   them, and PDF viewers that snap fills to pixels erased the bottom edge
+  //   (2026-12-04).
+  {
+    const { southIndianSVG } = await import('../lib/svg/charts.mjs');
+    const M = 10, cellSz = 110, A = M + cellSz, B = M + 3 * cellSz;   // the center box spans A..B both ways
+    const CELL = [[1,0],[2,0],[3,0],[3,1],[3,2],[3,3],[2,3],[1,3],[0,3],[0,2],[0,1],[0,0]];
+    const KEYS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'rahu', 'ketu', 'uranus', 'neptune', 'pluto'];
+    const EDGES = [[A, A, A, B], [B, A, B, B], [A, A, B, A], [A, B, B, B]];   // x1 y1 x2 y2
+    const SNAP = 0.45 + 1;                  // half the 0.9 grid stroke, plus a pixel
+    const CLEAR = (0.6 + 1) * Math.SQRT2;   // half the 1.2 La stroke plus a pixel, counted in x + y
+    const box = (attrs, text) => {
+      const num = (k, d = 0) => { const m = attrs.match(new RegExp(`${k}="(-?[\\d.]+)`)); return m ? parseFloat(m[1]) : d; };
+      const x = num(' x'), y = num(' y'), fs = num('font-size', 16);
+      const chars = [...text.replace(/︎/g, '')].length;
+      const ls = /letter-spacing="([\d.]+)em"/.exec(attrs);
+      const w = chars * (0.6 + (ls ? parseFloat(ls[1]) : 0)) * fs;
+      const anchor = /text-anchor="(\w+)"/.exec(attrs)?.[1] ?? 'start';
+      const x1 = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
+      const central = /dominant-baseline="central"/.test(attrs);
+      return { x1, x2: x1 + w, y1: central ? y - fs / 2 : y - 0.8 * fs, y2: central ? y + fs / 2 : y + 0.2 * fs, text, attrs };
+    };
+    const hit = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+    // every path as straight segments, from its absolute M/L/H/V commands
+    const segments = (svg) => [...svg.matchAll(/<path d="([^"]+)"/g)].flatMap((m) => {
+      const out = []; let x = 0, y = 0;
+      for (const [, cmd, args] of m[1].matchAll(/([MLHV])([-\d.\s]+)/g)) {
+        const v = args.trim().split(/\s+/).map(Number);
+        const nx = cmd === 'V' ? x : v[0], ny = cmd === 'H' ? y : cmd === 'V' ? v[0] : v[1];
+        if (cmd !== 'M') out.push([x, y, nx, ny]);
+        x = nx; y = ny;
+      }
+      return out;
+    });
+    const miscount = [], outside = [], onMarks = [], onEach = [], laOut = [], onStroke = [], undrawn = [], through = [], painted = [];
+    for (const deg of [24.5, null]) for (let n = 1; n <= 12; n++) for (let s = 0; s < 12; s++) {
+      const svg = southIndianSVG({ varga: deg == null ? 'D2' : 'D1', ascSign: s, timeUnknown: false,
+        bodies: KEYS.slice(0, n).map((key) => ({ key, sign: s, deg, retro: deg != null })) }, { standalone: n % 2 === 0 });
+      const [cc, rr] = CELL[s]; const x0 = M + cc * cellSz, y0 = M + rr * cellSz;
+      const tag = `${deg == null ? 'varga' : 'D1'} n=${n}`;
+      const all = [...svg.matchAll(/<text([^>]*)>([^<]*)<\/text>/g)].map((m) => ({ ...box(m[1], m[2]), at: m.index }));
+      const texts = all.filter((b) => { const cx = (b.x1 + b.x2) / 2, cy = (b.y1 + b.y2) / 2; return cx >= x0 && cx <= x0 + cellSz && cy >= y0 && cy <= y0 + cellSz; });
+      // body labels are bold AND centered on their y; "La" is bold on the baseline
+      const bodies = texts.filter((t) => /font-weight="600"/.test(t.attrs) && /dominant-baseline="central"/.test(t.attrs));
+      const marks = texts.filter((t) => !bodies.includes(t));   // glyph, sign name, house number, La
+      if (bodies.length !== n || marks.length !== 4) miscount.push(`${tag}: ${bodies.length} labels, ${marks.length} marks`);
+      for (const b of bodies) {
+        if (b.x1 < x0 + 1 || b.x2 > x0 + cellSz - 1 || b.y1 < y0 + 1 || b.y2 > y0 + cellSz - 1) outside.push(`${tag}: ${b.text}`);
+        for (const f of marks) if (hit(b, f)) onMarks.push(`${tag}: ${b.text} on ${f.text}`);
+      }
+      for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+        if (hit(bodies[i], bodies[j])) onEach.push(`${tag}: ${bodies[i].text} on ${bodies[j].text}`);
+      }
+      // The lagna corner: one stroke from the cell's left side to its top. A
+      // box is inside the corner when its far corner stays short of the line
+      // x + y = leg, and clear of it when its near corner is past the line.
+      const segs = segments(svg);
+      const la = segs.find(([a, b, c, d]) => a === x0 && b > y0 && c > x0 && d === y0);
+      const leg = la ? la[1] - y0 : 0;
+      if (!la || la[2] - x0 !== leg) laOut.push(`${tag}: no square lagna corner`);
+      for (const t of [...marks, ...bodies]) {
+        if (t.text === 'La') {
+          const far = (t.x2 - x0) + (t.y2 - y0);
+          if (far > leg - CLEAR || t.x1 < x0 + 1 || t.y1 < y0 + 1) laOut.push(`${tag}: La reaches ${far} of ${leg}`);
+        } else if ((t.x1 - x0) + (t.y1 - y0) < leg + CLEAR) onStroke.push(`${tag}: ${t.text}`);
+      }
+      // the grid around the center box
+      for (const [x1, y1, x2, y2] of EDGES) {
+        const drawn = segs.some(([a, b, c, d]) => (x1 === x2
+          ? a === x1 && c === x1 && Math.min(b, d) <= y1 && Math.max(b, d) >= y2
+          : b === y1 && d === y1 && Math.min(a, c) <= x1 && Math.max(a, c) >= x2));
+        if (!drawn) undrawn.push(`${tag}: ${x1},${y1} to ${x2},${y2}`);
+      }
+      for (const [a, b, c, d] of segs) {
+        for (let t = 0; t <= 1; t += 0.02) {
+          const px = a + (c - a) * t, py = b + (d - b) * t;
+          if (px > A + 1 && px < B - 1 && py > A + 1 && py < B - 1) { through.push(`${tag}: ${a},${b} to ${c},${d}`); break; }
+        }
+      }
+      // filled rects and text painted after the grid (the renderer fills no other shape)
+      const gridAt = svg.indexOf('<path');
+      const fills = [...svg.matchAll(/<rect([^>]*)>/g)].filter((m) => m.index > gridAt && !/fill="none"/.test(m[1])).map((m) => {
+        const v = (k) => parseFloat(new RegExp(`\\b${k}="(-?[\\d.]+)`).exec(m[1])?.[1] ?? '0');
+        return { x1: v('x'), y1: v('y'), x2: v('x') + v('width'), y2: v('y') + v('height'), text: 'a filled rect' };
+      });
+      for (const p of [...fills, ...all.filter((t) => t.at > gridAt)]) {
+        const edge = EDGES.find(([x1, y1, x2, y2]) => hit(p, { x1: x1 - SNAP, y1: y1 - SNAP, x2: x2 + SNAP, y2: y2 + SNAP }));
+        if (edge) painted.push(`${tag}: ${p.text} on ${edge.join(',')}`);
+      }
+    }
+    const first = (a) => (a.length ? `, first: ${a[0]}` : '');
+    ok(miscount.length === 0, `charts: south crowded cells draw every label and all four marks (${miscount.length} off${first(miscount)})`);
+    ok(outside.length === 0, `charts: south labels stay inside their cell, 1–12 bodies (${outside.length} out${first(outside)})`);
+    ok(onMarks.length === 0, `charts: south labels clear the sign glyph and name, the house number and La (${onMarks.length} overlaps${first(onMarks)})`);
+    ok(onEach.length === 0, `charts: south labels never overlap each other (${onEach.length} overlaps${first(onEach)})`);
+    ok(laOut.length === 0, `charts: south "La" sits inside the corner its stroke cuts off (${laOut.length} out${first(laOut)})`);
+    ok(onStroke.length === 0, `charts: south La stroke clears the sign glyph and name, the house number and every label (${onStroke.length} touching${first(onStroke)})`);
+    ok(undrawn.length === 0, `charts: south center box keeps all four edges (${undrawn.length} missing${first(undrawn)})`);
+    ok(through.length === 0, `charts: south grid runs no line through the center box (${through.length} found${first(through)})`);
+    ok(painted.length === 0, `charts: south paints nothing over the center box's edges (${painted.length} found${first(painted)})`);
+  }
   let delThrew = false;
   try { deleteProfile('../../../../tmp/qa-evil'); } catch { delThrew = true; }
   ok(delThrew, 'profiles: traversal slug refused on delete');
