@@ -248,6 +248,25 @@ function dtIso(d) { return new Date(d).toISOString().slice(0, 10); }
   ok(hdGraphSVG(null).startsWith('<svg'), 'bodygraph: empty plate renders without a chart');
 }
 
+// ————— 5e · nakshatra purushartha vs the standard table (fix 2026-12-04) —————
+// The D A K M M K A D cycle runs over the 28 stars of the old count, Abhijit
+// (Kama) between Uttara Ashadha and Shravana. Run over 27, every star from
+// Shravana on read one step off (a body in Purva Bhadrapada showed Dharma).
+// The 27 values below follow Komilla Sutton, Dennis Harness and Bepin Behari.
+{
+  const { PURUSHARTHA, nakshatraDetail } = await import('../lib/atlas/nakshatra-meta.mjs');
+  const WANT = [
+    'Dharma', 'Artha', 'Kama', 'Moksha', 'Moksha', 'Kama', 'Artha', 'Dharma', 'Dharma',  // Ashwini … Ashlesha
+    'Artha', 'Kama', 'Moksha', 'Moksha', 'Kama', 'Artha', 'Dharma', 'Dharma', 'Artha',   // Magha … Jyeshtha
+    'Kama', 'Moksha', 'Moksha', 'Artha', 'Dharma', 'Dharma', 'Artha', 'Kama', 'Moksha',  // Mula … Revati
+  ];
+  const stars = Array.from({ length: 27 }, (_, i) => nakshatraDetail(i * (360 / 27) + 1));
+  const offTable = stars.filter((n, i) => PURUSHARTHA[i] !== WANT[i]).map((n) => `${n.name} ${PURUSHARTHA[n.index]}`);
+  ok(PURUSHARTHA.length === 27 && offTable.length === 0, `nakshatra: the purushartha table holds all 27 standard values (${offTable.join(', ') || 'ok'})`);
+  const offRead = stars.filter((n, i) => n.index !== i || n.purushartha !== WANT[i]).map((n) => `${n.name} ${n.purushartha}`);
+  ok(offRead.length === 0, `nakshatra: a body in each star reads its own purushartha (${offRead.join(', ') || 'ok'})`);
+}
+
 // ————— 6 · noon-cast honesty —————
 {
   const c = castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.0060, tz: 'America/New_York' });
