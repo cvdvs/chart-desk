@@ -1374,7 +1374,7 @@ await new Promise((resolve) => {
         const full = join(ROOT_DIR, dir);
         if (!existsSync(full)) continue;
         for (const f of readdirSync(full)) {
-          if (/^(test-person-qa|tag-test-qa|gender-test-qa|zz-durability-qa|recover-qa|traversal-qa)--/.test(f)) {
+          if (/^(test-person-qa|tag-test-qa|gender-test-qa|zz-durability-qa|recover-qa|traversal-qa|zz-import-geocode)--/.test(f)) {
             rmSync(join(full, f));
           }
         }
