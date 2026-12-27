@@ -21,11 +21,15 @@
 <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
 <meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#17161b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0d131e" media="(prefers-color-scheme: dark)">
 
 <script>
   // theme before paint — light is the default
   document.documentElement.dataset.theme = localStorage.getItem('cd-theme') || 'light';
+  // the sidebar tucked away (⌘\), also before paint, so a reload doesn't flash it open
+  if (localStorage.getItem('cd-side') === 'hidden') document.documentElement.dataset.side = 'hidden';
+  // the Mac app's window (it registers these handlers): its traffic lights sit in the top-left corner
+  if (window.webkit?.messageHandlers?.theme) document.documentElement.dataset.shell = 'mac';
 </script>
 </head>
 <body>
@@ -36,6 +40,10 @@
        currentColor, so they follow light/dark for free. -->
   <button class="menubtn" id="menubtn" aria-label="Profiles">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <!-- hides and brings back the sidebar (desktop; app.js keeps its label and state) -->
+  <button class="sidebtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Hide the sidebar">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M5.8 8h1.6M5.8 10.8h1.6"/></svg>
   </button>
   <aside class="side" id="side">
     <div class="side-head">

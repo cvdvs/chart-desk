@@ -220,7 +220,7 @@ static NSString *const kThemeBridge =
     // and the colour behind the page before it paints. app.css --panel.
     self.window.appearance = [NSAppearance appearanceNamed:
         dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    NSColor *bg = dark ? [NSColor colorWithSRGBRed:0x20/255.0 green:0x1f/255.0 blue:0x26/255.0 alpha:1]
+    NSColor *bg = dark ? [NSColor colorWithSRGBRed:0x15/255.0 green:0x1c/255.0 blue:0x29/255.0 alpha:1]
                        : NSColor.whiteColor;
     self.window.backgroundColor = bg;
     self.window.contentView.layer.backgroundColor = bg.CGColor;

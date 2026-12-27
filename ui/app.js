@@ -644,7 +644,7 @@ const skyLong = (ms) => {
   const y = days / 365.25;
   return `${y < 10 ? y.toFixed(1) : Math.round(y)} years`;
 };
-const skySign = (name) => h('span', { class: 'sky-sym', style: `color:${signColor(name)}`, title: name }, signGlyph(name));
+const skySign = (name) => h('span', { class: 'sky-sym', style: `--pc:${signColor(name)}`, title: name }, signGlyph(name));
 
 function skyRow(r, zodiac, sky, open, redraw) {
   const id = `${zodiac}:${r.key}`;
@@ -690,7 +690,7 @@ function skyRow(r, zodiac, sky, open, redraw) {
     onclick: toggle,
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } },
   },
-    h('span', { class: 'sky-sym sky-mark', style: `color:${SKY_COLOR[r.key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[r.key] ?? '·'),
+    h('span', { class: 'sky-sym sky-mark', style: `--pc:${SKY_COLOR[r.key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[r.key] ?? '·'),
     h('span', { class: 'sky-name' }, label,
       r.retro ? h('span', { class: 'sky-retro', title: 'retrograde' }, '℞') : null,
       r.directOn ? h('span', { class: 'sky-note' }, `until ${skyWhen(Date.parse(r.directOn), now)}`) : null),
@@ -760,7 +760,7 @@ async function showHome() {
     const tint = marks.length === 1 ? marks[0].color : null;
     return h('div', { class: 'bar-row', title: r.signs?.length ? r.signs.map((s) => `${s} · ${signElement(s)}`).join(' · ') : '' },
       h('span', { class: 'bar-signs' }, marks.map((m) =>
-        h('span', { style: `color:${m.color}`, title: m.title ?? '' }, m.glyph))),
+        h('span', { style: `--pc:${m.color}`, title: m.title ?? '' }, m.glyph))),
       h('span', { class: 'bar-label' }, r.key),
       h('span', { class: 'bar-track' },
         h('span', { class: 'bar-fill', style: `width:${(r.count / max) * 100}%${tint ? `;background:${tint}` : ''}` })),
@@ -1541,7 +1541,7 @@ const zoned = (iso, tz) => new Intl.DateTimeFormat('en-GB', {
   timeZone: tz, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(new Date(iso));
 const grahaCell = (key, retro) => h('td', { style: 'white-space:nowrap' },
-  h('span', { class: 'sky-sym', style: `color:${SKY_COLOR[key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[key] ?? '·'),
+  h('span', { class: 'sky-sym', style: `--pc:${SKY_COLOR[key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[key] ?? '·'),
   ` ${PLANET_LABELS[key] ?? cap(key)}`, retro ? h('span', { class: 'sky-retro' }, '℞') : null);
 const signCell = (sign, deg) => h('td', { style: 'white-space:nowrap' }, skySign(sign), ` ${sign} `,
   deg === null ? null : h('span', { class: 'dim' }, dms(deg)));
@@ -1684,7 +1684,7 @@ const tropPositions = (bodies, asc, title) => h('div', { class: 'card scroll-x' 
     h('tr', {}, ['Point', 'Sign', 'House', ''].map((c) => h('th', {}, c))),
     asc ? h('tr', {}, h('td', {}, 'Ascendant'), signCell(asc.signName, asc.degInSign), h('td', { class: 'num' }, '1'), h('td', {}, '')) : null,
     bodies.map((x) => h('tr', {},
-      h('td', { style: 'white-space:nowrap' }, h('span', { class: 'sky-sym', style: `color:${SKY_COLOR[x.key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[x.key] ?? '·'), ` ${tropLabel(x.key)}`),
+      h('td', { style: 'white-space:nowrap' }, h('span', { class: 'sky-sym', style: `--pc:${SKY_COLOR[x.key] ?? 'var(--ink-3)'}` }, SKY_GLYPH[x.key] ?? '·'), ` ${tropLabel(x.key)}`),
       signCell(x.signName, x.degInSign),
       h('td', { class: 'num' }, x.house ?? '—'),
       h('td', {}, x.retro ? h('span', { class: 'sky-retro' }, '℞') : '')))));
@@ -2694,6 +2694,34 @@ $('#menubtn').addEventListener('click', () => $('#side').classList.toggle('open'
 const closeSide = () => $('#side').classList.remove('open');
 $('#side-scrim').addEventListener('click', closeSide);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSide(); });
+// The sidebar tucks away, so a page fills the window: the button by the title, or ⌘\
+// (Ctrl+\ elsewhere). Remembered per device; index.html applies it before paint.
+// On a phone-width window the same keys open and close the drawer instead.
+const MAC_KEYS = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+function syncSideBtn() {
+  const hidden = document.documentElement.dataset.side === 'hidden';
+  const what = hidden ? 'Show the sidebar' : 'Hide the sidebar';
+  const b = $('#sidebtn');
+  b.setAttribute('aria-expanded', String(!hidden));
+  b.setAttribute('aria-label', what);
+  b.title = `${what} (${MAC_KEYS ? '⌘' : 'Ctrl+'}\\)`;
+}
+function toggleSide() {
+  const root = document.documentElement;
+  if (matchMedia('(max-width: 760px)').matches) { $('#side').classList.toggle('open'); return; }
+  const hide = root.dataset.side !== 'hidden';
+  if (hide) { root.dataset.side = 'hidden'; localStorage.setItem('cd-side', 'hidden'); }
+  else { delete root.dataset.side; localStorage.removeItem('cd-side'); }
+  syncSideBtn();
+}
+$('#sidebtn').addEventListener('click', toggleSide);
+document.addEventListener('keydown', (e) => {
+  if (!(MAC_KEYS ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+  if (e.code !== 'Backslash' && e.key !== '\\') return;
+  e.preventDefault();
+  toggleSide();
+});
+syncSideBtn();
 $('#settingsbtn').addEventListener('click', () => settingsModal());
 $('#importbtn').addEventListener('click', () => importModal());
 $('#dashlink').addEventListener('click', () => {

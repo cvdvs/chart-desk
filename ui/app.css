@@ -16,17 +16,29 @@
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 [data-theme="dark"] {
-  --bg: #17161b;
-  --panel: #201f26;
-  --ink: #e8e6ef;
-  --ink-2: #b0adbc;
-  --ink-3: #7d7a89;
-  --line: #312f3a;
-  --line-2: #3e3c48;
+  /* PALETTE-START ("Night": cool grays, a blue-gray close to a night sky's navy) */
+  --bg: #0d131e;
+  --panel: #151c29;
+  --ink: #e5e9ef;
+  --ink-2: #aab2c0;
+  --ink-3: #778193;
+  --line: #252d3d;
+  --line-2: #313b4c;
   --accent: #8d85e8;
-  --accent-soft: #2a2836;
-  --chip: #2a2932;
+  --accent-soft: #262b44;
+  --chip: #1e2735;
+  --scroll: #465061;      /* the scrollbar thumb */
+  /* PALETTE-END */
+  /* the browser's own parts follow the theme too: scrollbars, date and time pickers, menus */
+  color-scheme: dark;
+  scrollbar-color: var(--scroll) transparent;
 }
+/* Dark: a form field no rule styles gets the theme's colors instead of the browser's white box.
+   No specificity, so every field that has its own look keeps it. */
+:where([data-theme="dark"]) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"]), select, textarea) {
+  background-color: var(--bg); border: 1px solid var(--line-2); border-radius: 7px;
+}
+:where([data-theme="dark"]) :where(input, select, textarea):focus { border-color: var(--accent); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; -webkit-text-size-adjust: 100%; }
@@ -349,6 +361,29 @@ pre.codeblock {
 
 .avatar-preview { display: flex; align-items: center; gap: 12px; }
 
+/* ————— the sidebar tucks away: the button by the title, or ⌘\ —————
+   One button, in one place whether the sidebar is out or away: before the title in a browser,
+   beside the traffic lights in the Mac app (index.html marks that window data-shell="mac").
+   The state is kept per device (localStorage cd-side) and set before paint in index.html.
+   On a phone the sidebar is a drawer already, with its own menu button: none of this applies. */
+.sidebtn { display: none; }
+@media (min-width: 761px) {
+  .sidebtn {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: fixed; top: 14px; left: 12px; z-index: 30; width: 28px; height: 28px; padding: 0;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 7px; color: var(--ink-2);
+  }
+  .sidebtn:hover { border-color: var(--line-2); color: var(--ink); }
+  .side-head h1 { margin-left: 38px; }
+  [data-shell="mac"] .sidebtn { top: 2px; left: 72px; height: 24px; }   /* level with the lights, which end at 63px */
+  [data-shell="mac"] .side-head h1 { margin-left: 0; }                   /* there it sits in the lights' strip, above the title */
+  [data-side="hidden"] .side { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1104px) {
+  /* a narrow window with the sidebar away: the page starts below the button */
+  [data-side="hidden"]:not([data-shell="mac"]) .main-inner { padding-top: 56px; }
+}
+
 /* ————— phone ————— */
 .menubtn, .side-scrim { display: none; }
 @media (max-width: 760px) {
@@ -626,6 +661,10 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
 .sky-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 /* the zodiac and planet codepoints as TEXT, never color emoji (as .bar-signs) */
 .sky-sym { font-family: 'Apple Symbols', 'Segoe UI Symbol', 'DejaVu Sans', serif; font-variant-emoji: text; }
+/* a planet or sign glyph takes its color from --pc; in the dark theme the darker ones
+   (Saturn, Rahu, Pluto…) are lifted to a readable lightness, keeping their hue */
+.sky-sym, .bar-signs > span { color: var(--pc); }
+[data-theme="dark"] :is(.sky-sym, .bar-signs > span) { color: oklch(from var(--pc) max(l, .7) c h); }
 .sky-mark { font-size: 15px; line-height: 1; text-align: center; }
 .sky-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sky-retro { color: var(--warn); font-weight: 600; margin-left: 5px; }
