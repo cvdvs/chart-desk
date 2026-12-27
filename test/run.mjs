@@ -373,6 +373,26 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     // Mars is higher in degree here, and Ketu has Mercury and Venus beside it.
     const twoToOne = yearsOf({ moon: [2, 5] }).Scorpio, twoToTwo = yearsOf({ moon: [2, 5], sun: [2, 7] }).Scorpio, outer = yearsOf({ uranus: [2, 5], neptune: [2, 7], pluto: [2, 9] }).Scorpio;
     ok(twoToOne === 9 && twoToTwo === 7 && outer === 9, `chara: more planets beside a lord wins, a tie goes to the higher degree, the outer three don't count (${twoToOne}, ${twoToTwo}, ${outer})`);
+    // Rahu and Ketu are company too (pp. 69, 81). Places made up so that without Rahu
+    // beside Mars, or Ketu beside Saturn, it is a tie and the other lord's degree wins.
+    const withRahu = yearsOf({ rahu: [2, 25], ketu: [8, 25], sun: [2, 7], moon: [8, 5] }).Scorpio, withKetu = yearsOf({ ketu: [5, 25], rahu: [11, 25], sun: [5, 7], mercury: [5, 9] }).Aquarius;
+    ok(withRahu === 7 && withKetu === 5, `chara: Rahu and Ketu count as company (${withRahu}, ${withKetu})`);
+
+    // His other two model horoscopes, One and Three: places typed from the pages as
+    // Sign + degrees.minutes, in the order Sun, Moon, Mars, Mercury, Jupiter, Venus,
+    // Saturn, Rahu, Ketu, then the years he prints for the two signs (pp. 41–43). By
+    // degree alone one of the two comes out wrong in each.
+    const PRINTED = [
+      ['p. 30', 'Ari8.46 Lib6.27 Tau19.30 Pis15.15 Ari1.21 Tau24.21 Ari11.05 Vir26.32 Pis26.32', { Scorpio: 4, Aquarius: 10 }],
+      ['p. 31', 'Aqu4.11 Tau16.06 Tau9.30 Aqu6.20 Sco7.21 Aqu27.21 Sag11.05 Vir20.32 Pis20.32', { Scorpio: 6, Aquarius: 5 }],
+    ];
+    const { SIGNS } = await import('../lib/engine/jyotish.js');
+    const wrong = PRINTED.flatMap(([page, row, years]) => {
+      const seats = Object.fromEntries(row.split(' ').map((p, i) => [['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'][i], [SIGNS.findIndex((s) => s.startsWith(p.slice(0, 3))), +p.slice(3).split('.')[0] + p.split('.')[1] / 60]]));
+      const mine = yearsOf(seats);
+      return Object.entries(years).filter(([sign, y]) => mine[sign] !== y).map(([sign, y]) => `${page} ${sign} ${mine[sign]}, he prints ${y}`);
+    });
+    ok(!wrong.length, `chara: Scorpio and Aquarius have the years Rao prints in his other two model horoscopes${wrong.length ? ` (${wrong.join('; ')})` : ''}`);
   }
 
   // Slug validation lives at the write, not at the route — POST used to take
