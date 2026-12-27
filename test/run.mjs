@@ -1133,15 +1133,16 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // ————— 7 · API end-to-end on a throwaway port —————
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TEST_PORT = Number(process.env.CHARTDESK_TEST_PORT ?? 4799);
 await new Promise((resolve) => {
   const srv = spawn('node', [join(ROOT, 'server.mjs')], {
-    env: { ...process.env, CHARTDESK_PORT: '4799' },
+    env: { ...process.env, CHARTDESK_PORT: String(TEST_PORT) },
     stdio: 'ignore',
   });
   const done = (fn) => { srv.kill(); resolve(); if (fn) fn(); };
   setTimeout(async () => {
     try {
-      const base = 'http://127.0.0.1:4799';
+      const base = `http://127.0.0.1:${TEST_PORT}`;
       const j = (p, o) => fetch(base + p, o).then(async (r) => ({ status: r.status, body: (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : await r.text() }));
 
       let r = await j('/api/health');
@@ -1254,7 +1255,7 @@ await new Promise((resolve) => {
       // fetch() refuses to set Host (a forbidden header name), so the Host
       // allowlist has to be probed with the raw client or the test proves nothing.
       const rawReq = (path, headers) => new Promise((res2) => {
-        const req = httpRequest({ host: '127.0.0.1', port: 4799, path, method: 'GET', headers }, (rr) => {
+        const req = httpRequest({ host: '127.0.0.1', port: TEST_PORT, path, method: 'GET', headers }, (rr) => {
           rr.resume(); rr.on('end', () => res2(rr.statusCode));
         });
         req.on('error', () => res2(0));
@@ -1266,7 +1267,7 @@ await new Promise((resolve) => {
         'security: foreign Host refused (DNS rebinding)');
 
       // same-origin, and any tailnet name a device arrives under (*.ts.net)
-      r = await j('/api/health', { headers: { Origin: 'http://127.0.0.1:4799' } });
+      r = await j('/api/health', { headers: { Origin: base } });
       ok(r.status === 200, 'security: same-origin allowed');
       ok(await rawReq('/api/health', { Host: 'mymachine.tailnet.ts.net:9443', Origin: 'https://mymachine.tailnet.ts.net:9443' }) === 200,
         'security: tailnet origin allowed');
