@@ -4,19 +4,20 @@
 
 New:
 
-- **The Sky**: the real sky over any place and moment, or over someone's birth. It opens over
-  Ujjain until you keep another place as your home.
+- **The Sky**: the real sky over any place, at any moment from 1800 to 2399, or over someone's
+  birth. It opens over Ujjain until you keep another place as your home.
 - **Journal**: a person's life along the Vimshottari dashas, with your own note on any period.
 - **Calculator**: gematria in 22 ciphers, with a free dictionary and your own books and notes.
 - **On a date**, under Compatibility: one day read from two charts.
-- A date and time for the dashboard's sky, a night theme, and a sidebar that hides (⌘\, or
-  Ctrl+\).
+- A date and time for the dashboard's sky, a button for the night theme (it was in Settings
+  only), and a sidebar that hides (⌘\, or Ctrl+\).
 - On a Mac, the app's own window can pick files, and it asks before it deletes someone.
 
 **Chara Dasha dates can be different from the ones you had.** Three of K.N. Rao's rules now follow
 his *Predicting through Jaimini's Chara Dasha*: which way the sub-periods run (pp. 36–37), and
 which lord counts for Scorpio and Aquarius when one of the two is at home (p. 44) or both are away
-(pp. 44 and 73). If you wrote down Chara Dasha dates before, look them up again.
+(pp. 44 and 73). Only the last one is new if you updated on 27 December 2026. If you wrote down
+Chara Dasha dates before, look them up again.
 
 Smaller things: every date field takes 1800 to 2399, small gray text is easier to read in both
 themes, and the PDF export says so when its font lacks some of the letters.

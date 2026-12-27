@@ -468,6 +468,7 @@ const DEV_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const dayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const dayOf = (ms) => dayFmt.format(ms);
 const clockOf = (ms, tz) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }).format(ms);
+const dateOf = (ms, tz) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', ...(tz ? { timeZone: tz } : {}) }).format(ms);
 
 /**
  * Mount the page into `main`. `ctx` carries the desk's helpers (h, api,
@@ -631,18 +632,23 @@ export async function mountSky(main, ctx) {
       const c = await api(`/api/profiles/${slug}/chart`);
       const m = c.meta, inp = m.input ?? {};
       if (!Number.isFinite(inp.lat) || !Number.isFinite(inp.lon) || !m.utc) throw new Error('That chart has no birthplace or time to show.');
-      const name = people().find((p) => p.slug === slug)?.name ?? slug;
+      const name = people().find((p) => p.slug === slug)?.name ?? slug, born = Date.parse(m.utc);
+      if (born < FIRST || born > LAST) throw new Error('The sky here runs from 1800 to 2399.');
       stop();
-      birth = { name, timeUnknown: !!m.timeUnknown, ms: Date.parse(m.utc) };
+      birth = { name, timeUnknown: !!m.timeUnknown, ms: born };
       setPlace({ name: typeof inp.place === 'string' && inp.place ? inp.place.split(',')[0] : `${inp.lat.toFixed(2)}, ${inp.lon.toFixed(2)}`, lat: inp.lat, lon: inp.lon, tz: inp.tz });
-      setMoment(Date.parse(m.utc));
+      setMoment(born);
       closePanels();
     } catch (e) { toast(e.message); }
   });
   const homeBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { birth = null; setPlace({ ...home }); closePanels(); } });
   const keepBtn = h('button', {
     class: 'btn sm', type: 'button', title: 'The sky opens here from now on, on this device',
-    onclick: () => { home = { ...place }; store.set('cd-sky-home', home); syncHome(); homeBtn.focus(); },
+    onclick: () => {
+      home = { ...place };
+      if (!store.set('cd-sky-home', home)) toast('This browser can’t keep it, so it is your home until you close this page.', 4000);
+      syncHome(); homeBtn.focus();
+    },
   }, 'Make this my home');
   function syncHome() {                          // nothing to keep while the place on screen is home already
     homeBtn.textContent = `Home: ${home.name}`;
@@ -1782,9 +1788,10 @@ export async function mountSky(main, ctx) {
     nowBtn.classList.toggle('primary', !T.live);
     const ay = ayAt(T.ms);
     const ph = M.moonPhase(fr);
-    // the fields show this device's clock: from another time zone, both clocks are named
-    const at = clockOf(shownMs()), away = place.tz && place.tz !== DEV_TZ ? clockOf(shownMs(), place.tz) : at;
-    const there = away === at ? '' : ` · ${away} there, ${at} here`;
+    // the fields show this device's clock: from another time zone, both clocks are named, with their days when those differ
+    const ms = shownMs(), far = place.tz && place.tz !== DEV_TZ, days = far && dateOf(ms) !== dateOf(ms, place.tz);
+    const at = (tz) => `${clockOf(ms, tz)}${days ? ` on ${dateOf(ms, tz)}` : ''}`;
+    const there = far && at() !== at(place.tz) ? ` · ${at(place.tz)} there, ${at()} here` : '';
     const born = birth && Math.abs(shownMs() - birth.ms) < 60e3;   // a step or a new date leaves the birth moment
     status.textContent = [
       born ? `${birth.name}’s birth sky${birth.timeUnknown ? ' (birth time unknown: noon)' : ''}` : (T.live ? 'Now' : null),
