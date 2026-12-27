@@ -637,6 +637,8 @@ async function showSky() {
 // from the moment it entered its sign to the moment it leaves, filled up to
 // now. Re-read every minute while the dashboard is up; tap a row for the
 // exact times. Vedic = the nine grahas (Lahiri); tropical adds the outers.
+// The date and time fields on the Vedic card read any other moment instead,
+// both cards together; Now goes back to the live sky.
 const SKY_GLYPH = { ...PLANET_GLYPH, uranus: '♅', neptune: '♆', pluto: '♇' };
 const SKY_COLOR = { ...PLANET_COLOR, uranus: '#4A8E92', neptune: '#5A78A8', pluto: '#7D4E5E' };
 const skyDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
@@ -735,32 +737,73 @@ function skyCards() {
   const vedic = h('div', { class: 'card sky-card' });
   const tropical = h('div', { class: 'card sky-card' });
   const open = (S.skyOpen ??= new Set());
-  const head = (title, meta) => h('div', { class: 'sky-head' }, h('h3', {}, title), h('span', { class: 'sky-meta', title: 'refreshed every minute' }, meta));
+  // S.skyAt: null = the live sky, re-read every minute; a ms value = the moment
+  // picked in the date and time fields (kept while the app stays open)
+  const two = (n) => String(n).padStart(2, '0');
+  const dayIn = h('input', { type: 'date', min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date to read the sky on' });
+  const timeIn = h('input', { type: 'time', 'aria-label': 'Time' });
+  const nowBtn = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { S.skyAt = null; load(); } }, 'Now');
+  let pickTimer = 0;
+  const pick = () => {
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => {
+      const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayIn.value);
+      if (!d || +d[1] < 1800 || +d[1] > 2399) return;   // a year still being typed
+      const [hh, mm] = /^\d{2}:\d{2}/.test(timeIn.value) ? timeIn.value.split(':').map(Number) : [12, 0];
+      S.skyAt = +new Date(+d[1], +d[2] - 1, +d[3], hh, mm);   // local time, as the fields read
+      load();
+    }, 250);
+  };
+  for (const f of [dayIn, timeIn]) { f.addEventListener('input', pick); f.addEventListener('change', pick); }
+  // the heads stay put across redraws, so a field being typed in keeps its focus
+  const vTitle = h('h3', {}), vMeta = h('span', { class: 'sky-meta' });
+  const tTitle = h('h3', {}), tMeta = h('span', { class: 'sky-meta' });
+  const vHead = h('div', { class: 'sky-head' }, vTitle, vMeta, h('div', { class: 'sky-when' }, dayIn, timeIn, nowBtn));
+  const tHead = h('div', { class: 'sky-head' }, tTitle, tMeta);
+  vedic.append(vHead);
+  tropical.append(tHead);
+  const body = (card, head, kids) => { while (head.nextSibling) head.nextSibling.remove(); card.append(...kids); };
   const draw = () => {
     const sky = S.sky;
+    const live = S.skyAt == null;
+    nowBtn.hidden = live;
     if (!sky) {
-      vedic.replaceChildren(head('Vedic sky — now', ''), h('p', { class: 'md-note' }, 'Reading the sky…'));
-      tropical.replaceChildren(head('Tropical sky — now', ''), h('p', { class: 'md-note' }, 'Reading the sky…'));
+      vTitle.textContent = 'Vedic sky — now';
+      tTitle.textContent = 'Tropical sky — now';
+      body(vedic, vHead, [h('p', { class: 'md-note' }, 'Reading the sky…')]);
+      body(tropical, tHead, [h('p', { class: 'md-note' }, 'Reading the sky…')]);
       return;
     }
-    const at = skyClock.format(Date.parse(sky.at));
-    // spread, not an array: native replaceChildren stringifies an array arg
-    vedic.replaceChildren(head('Vedic sky — now', `Lahiri ${dms(sky.ayanamsa.deg)} · ${at}`),
-      ...sky.vedic.map((r) => skyRow(r, 'v', sky, open, draw)));
-    tropical.replaceChildren(head('Tropical sky — now', at),
-      ...sky.tropical.map((r) => skyRow(r, 't', sky, open, draw)));
+    const ms = Date.parse(sky.at), d = new Date(ms);
+    const when = live ? 'now' : `${skyDay.format(ms)}, ${d.getFullYear()}`;
+    vTitle.textContent = `Vedic sky — ${when}`;
+    tTitle.textContent = `Tropical sky — ${when}`;
+    const at = skyClock.format(ms);
+    vMeta.textContent = `Lahiri ${dms(sky.ayanamsa.deg)} · ${at}`;
+    tMeta.textContent = at;
+    vMeta.title = tMeta.title = live ? 'refreshed every minute' : 'the moment picked above';
+    // the fields show the moment on screen, unless one is being typed in
+    if (document.activeElement !== dayIn) dayIn.value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+    if (document.activeElement !== timeIn) timeIn.value = `${two(d.getHours())}:${two(d.getMinutes())}`;
+    body(vedic, vHead, sky.vedic.map((r) => skyRow(r, 'v', sky, open, draw)));
+    body(tropical, tHead, sky.tropical.map((r) => skyRow(r, 't', sky, open, draw)));
   };
   const load = async () => {
-    try { S.sky = await api('/api/sky'); draw(); } catch { /* keep the last reading on screen */ }
+    const seq = (S.skySeq = (S.skySeq ?? 0) + 1);
+    const at = S.skyAt;
+    try {
+      const sky = await api(at == null ? '/api/sky' : `/api/sky?at=${encodeURIComponent(new Date(at).toISOString())}`);
+      if (seq === S.skySeq) { S.sky = sky; draw(); }   // a later pick (or poll) wins
+    } catch { draw(); /* keep the last reading on screen; the fields snap back to it */ }
   };
   draw();      // the last reading paints at once; the fresh one replaces it
   load();
   clearInterval(S.skyTimer);
   S.skyTimer = setInterval(() => {
     if (!vedic.isConnected) { clearInterval(S.skyTimer); S.skyLoad = null; return; }
-    load();
+    if (S.skyAt == null) load();
   }, 60e3);
-  S.skyLoad = () => { if (vedic.isConnected) load(); };
+  S.skyLoad = () => { if (vedic.isConnected && S.skyAt == null) load(); };
   return [vedic, tropical];
 }
 // back from another app or a sleeping phone: re-read at once, not up to a minute later
