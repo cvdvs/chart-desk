@@ -520,6 +520,8 @@ pre.codeblock {
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
     background: var(--panel); border-top: 1px solid var(--line);
   }
+  /* a message brought into view stops above that footer, not behind it */
+  .modal > .warnnote { scroll-margin-bottom: calc(100px + env(safe-area-inset-bottom)); }
   /* paired fields stack — side by side they are ~160px each and unreadable */
   .row2 { grid-template-columns: 1fr; }
   .avatar-preview { align-items: flex-start; }

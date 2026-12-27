@@ -76,6 +76,7 @@ const S = await import('../lib/gematria/search.mjs');
     'search box: a target the phrase has already passed is said, in the ciphers that only add');
   const plan = rs('people seek to seek', [{ key: 'aq', value: '555' }, { key: 'standard', value: '1000' }]);
   ok(plan.mode === 'complete' && plan.goals.map((g) => `${g.key} ${g.needed}`).join() === 'aq 227,standard 240', 'search box: with targets it plans completions, and says what is still needed');
+  ok(/^AQ is at 123 already, and an ending can only add/.test(rs('people', [{ key: 'aq', value: '123' }]).description) && /^To reach AQ 5,637, add 5,514$/.test(rs('people', [{ key: 'aq', value: '5637' }]).description), 'search box: a target the phrase is at already is said too, and long numbers have their comma');
   ok(rs('Ștefan', [{ key: 'aq', value: '333' }]).goals[0].needed === 333 - G.valueOf('Stefan', 'aq'), 'search box: a target counts the accented letters already typed');
   ok(rs('zz=5').error && rs('AQ=x').error && rs('people', [{ key: 'nope', value: '5' }]).error && rs('').mode === null, 'search box: what it can’t read is said');
 
@@ -296,6 +297,19 @@ const VAULT = join(QA, 'My Vault');
   const hung = await build({ skip: ['my-vault/list.txt'], dir: join(QA, 'index3') }), after = await build({ dir: join(QA, 'index3') });
   ok(hung.problems.length === 1 && hung.problems[0].shelf === 'my-vault' && hung.problems[0].file === 'list.txt' && /stopped at this one/.test(hung.problems[0].why) && book(hung, 'my-vault').chapters.length === 3 && !told.length && after.problems.length === 1
     && !readFileSync(join(QA, 'index3', after.file), 'utf8').includes('call the harbor') && !(await build({ dir: join(QA, 'index3'), retry: true })).problems.length && told.join() === 'Broken,My Vault', 'read again: a note that hung is left out by name, the others are found, and the button tries it again');
+  // the same note again after a restart, when only another one changed; and a folder with more in it than the search holds
+  {
+    const dir = join(QA, 'index4'), one = (more) => buildLibrary({ shelves: [{ id: 'held', name: 'Held', path: join(QA, 'Held') }], dir, ...more });
+    put('Held/a.md', 'first words of a'); put('Held/b.md', 'the note that hangs'); put('Held/c.md', 'last words of c');
+    await one({ skip: ['held/b.md'] });
+    put('Held/a.md', 'first words of a, changed since');
+    const later = await one(), text = readFileSync(join(dir, later.file), 'utf8');
+    put('Held/b.md', 'the note that hung, mended');
+    const mended = await one();
+    ok(later.problems.map((p) => p.file).join() === 'b.md' && text.includes('changed since') && !text.includes('hangs') && !mended.problems.length && readFileSync(join(dir, mended.file), 'utf8').includes('mended'), 'read again: a note that hung isn’t tried again until it changes, also after a restart');
+    const full = await buildLibrary({ shelves: [{ id: 'held', name: 'Held', path: join(QA, 'Held') }], dir: join(QA, 'index5'), most: 3 });
+    ok(full.books[0].mark && full.books[0].chapters.length === 3 && full.problems.length >= 1 && full.problems.every((p) => /search is full/.test(p.why)) && full.problems.at(-1).file === 'c.md' && readFileSync(join(QA, 'index5', full.file), 'utf8').includes('first words of a'), 'index: when the search gets full inside a folder, the notes that fitted are found and the others are named');
+  }
   put('files/plain.md', '# First part\nGamma words now.'); put('files/a new one.txt', 'A newcomer sits first.'); rmSync(join(FILES, 'broken.epub'));
   const third = await build(), kept = readFileSync(join(INDEX, third.file), 'utf8');
   rmSync(INDEX, { recursive: true });

@@ -2787,7 +2787,7 @@ function tabExport(pane, p) {
       h('div', { style: 'margin-top:14px;display:flex;gap:10px' },
         h('button', {
           class: 'btn danger', onclick: async () => {
-            if (!confirm(`Delete ${p.name}? The profile file is removed (charts are recomputable).`)) return;
+            if (!confirm(`Delete ${p.name}? Their file, with your notes and the journal, moves to Chart Desk’s data/trash.`)) return;
             await api(`/api/profiles/${p.slug}`, { method: 'DELETE' });
             // what was typed for them and not saved stays in the browser, in case they come back from the trash
             for (const n of unsaved.values()) if (n.slug === p.slug) { clearTimeout(n.timer); unsaved.delete(n.id); }
@@ -3196,6 +3196,7 @@ async function personModal(existing = null) {
                   ? await api('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
                   : await api(`/api/profiles/${existing.slug}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
                 close();
+                closeSide();                // on a phone the form was opened from there
                 await loadProfiles();
                 S.cast = null;              // birth data may have changed — force a recast (the showProfile cache is keyed on slug only)
                 location.hash = `#/p/${saved.slug}/vedic`;
@@ -3204,6 +3205,7 @@ async function personModal(existing = null) {
               } catch (ex) {
                 err.textContent = ex.message;
                 err.style.display = '';
+                err.scrollIntoView({ block: 'nearest' });
               }
             },
           }, isNew ? 'Add & cast' : 'Save'),

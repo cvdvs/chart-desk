@@ -316,12 +316,12 @@ export function readSearch(input, { targets = [] } = {}) {
     const { key, label } = cipher, has = valueOf(query, key);
     if (target === null) return cannot(`The ${label} target has to be a whole number.`);
     if (goals.some((g) => g.key === key)) return cannot(`There are two ${label} targets. Keep one of them.`);
-    if (target < has && onlyAdds(cipher)) return cannot(`${label} is at ${has} already, and an ending can only add to it.`);
+    if (target <= has && onlyAdds(cipher)) return cannot(`${label} is at ${commas(has)} already, and an ending can only add to it.`);
     goals.push({ key, label, target, needed: target - has });
   }
   const skip = goals.filter((g) => cipherOf(g.key).skipsBrackets).map((g) => g.label);   // an ending can't be counted on when part of the phrase isn't
   if (skip.length && /[[\]]/.test(query)) return cannot(`${skip.join(' and ')} ${skip.length > 1 ? 'leave' : 'leaves'} out anything in [square brackets]. Take that part out first.`);
-  if (goals.length) return { mode: 'complete', query, goals, description: `To reach ${goals.map((g) => `${g.label} ${g.target}, add ${g.needed}`).join(' · ')}` };
+  if (goals.length) return { mode: 'complete', query, goals, description: `To reach ${goals.map((g) => `${g.label} ${commas(g.target)}, add ${commas(g.needed)}`).join(' · ')}` };
 
   const byName = query.includes('=');
   if (!byName && /[^-\d\s,*]/.test(query)) return { mode: 'text', query, description: `Words starting with “${query}”, and your saved phrases, people, books and notes containing it` };
@@ -344,8 +344,9 @@ export function readSearch(input, { targets = [] } = {}) {
     conditions.push({ key, label, value });
   }
   if (!conditions.length) return cannot('Every cipher is left open. Put a number in for one of them.');
-  return { mode: 'values', query, conditions, description: `Looking for ${conditions.map((c) => `${c.label} ${c.value}`).join(' · ')}${byName ? '' : ', in the order of the tiles'}` };
+  return { mode: 'values', query, conditions, description: `Looking for ${conditions.map((c) => `${c.label} ${commas(c.value)}`).join(' · ')}${byName ? '' : ', in the order of the tiles'}` };
 }
+const commas = (n) => n.toLocaleString('en-US');
 // no character takes anything away, as some do in Vaxen and Based Atlanteanism
 const onlyAdds = ({ key, additive }) => additive && Array.from(AQ_ORDER).every((ch) => valueOf(ch, key) >= 0);
 /** A whole number as people type it (5637, 5,637 or -12), or null */

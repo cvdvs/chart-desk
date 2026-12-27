@@ -584,6 +584,8 @@ const server = createServer(async (req, res) => {
     if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document' && !path.endsWith('.svg')) {
       return send(res, 403, { error: 'cross-site request refused' });
     }
+    // A page can also have the browser fetch a link ahead of time, and that doesn't say where it came from. Chart Desk never does.
+    if (path.startsWith('/api/') && /prefetch/.test(req.headers['sec-purpose'] ?? '')) return send(res, 403, { error: 'fetched ahead of time, refused' });
 
     // ————— agent-facing docs —————
     if (path === '/llms.txt' || path === '/api' || path === '/api/') {

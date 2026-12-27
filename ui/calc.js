@@ -225,18 +225,25 @@ export async function mountCalc(main, deps) {
 
   // ————— shared: the save / edit dialog —————
   // A phrase's fields, side by side with another version of it: a field changed on one side only is taken from that
-  // side, tags and long texts changed on both are kept from both, and of a short one the typed value stays, with the
-  // other named in `beside`.
+  // side, tags and long texts changed on both are kept from both, and of a short one the typed value stays. `beside`
+  // says what doesn't show in the fields.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const FIELD_NAME = { text: 'Phrase', folder: 'Collection', title: 'Title', where: 'Where' };
+  const FIELD_NAME = { text: 'phrase', folder: 'collection', kind: 'source', title: 'title', where: 'page or link', note: 'note', sentence: 'sentence' };
+  const inWords = (k, v) => (k === 'cards' ? `the card was ${v.map((c) => LABEL[c]).join(', ') || 'automatic'} there` : v ? `the ${FIELD_NAME[k]} was “${KIND_LABEL[v] ?? v}” there` : `it had no ${FIELD_NAME[k]} there`);
+  const goesOn = (long, short) => !short || (long.startsWith(short) && !/^[\p{L}\d]/u.test(long.slice(short.length)));   // the same words, then more
+  function bothTexts(was, mine, theirs) {
+    if (!goesOn(mine, was) || !goesOn(theirs, was)) return `${theirs}\n\n${mine}`;
+    return goesOn(theirs, mine) ? theirs : goesOn(mine, theirs) ? mine : `${theirs}\n\n${mine.slice(was.length).trim()}`;   // what both began with, once
+  }
   function mergeFields(was, mine, theirs) {
     const both = { ...theirs }, beside = [];
     for (const k of Object.keys(mine)) {
       if (same(mine[k], was[k]) || same(mine[k], theirs[k])) continue;
       if (k === 'tags') both.tags = [...theirs.tags.filter((t) => mine.tags.includes(t) || !was.tags.includes(t)), ...mine.tags.filter((t) => !was.tags.includes(t) && !theirs.tags.includes(t))];
       else if (same(theirs[k], was[k])) both[k] = mine[k];
-      else if (k === 'note' || k === 'sentence') both[k] = mine[k].includes(theirs[k]) ? mine[k] : theirs[k].includes(mine[k]) ? theirs[k] : `${theirs[k]}\n\n${mine[k]}`;
-      else { both[k] = mine[k]; if (theirs[k] && FIELD_NAME[k]) beside.push(`${FIELD_NAME[k]} “${theirs[k]}”`); }
+      else if ((k === 'note' || k === 'sentence') && !mine[k].trim()) beside.push(`you had emptied the ${k} here`);
+      else if ((k === 'note' || k === 'sentence') && theirs[k]) both[k] = bothTexts(was[k], mine[k], theirs[k]);
+      else { both[k] = mine[k]; beside.push(inWords(k, theirs[k])); }
     }
     return { both, beside };
   }
@@ -257,7 +264,7 @@ export async function mountCalc(main, deps) {
     const drawTags = () => fill(tagBox,
       ...[...new Set([...known, ...tags])].sort().map((t) => h('button', {
         type: 'button', class: 'pill' + (tags.includes(t) ? ' on' : ''),
-        onclick: () => { tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]; drawTags(); },
+        onclick: () => { tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]; drawTags(); keepFocus(); },
       }, t)),
       newTag);
     newTag.addEventListener('keydown', (e) => {
@@ -327,7 +334,7 @@ export async function mountCalc(main, deps) {
       write(over);
       const { both, beside } = mergeFields(from, now, (was = read()));
       write(both);
-      return beside.length ? ` There it had ${beside.join(', ')}.` : '';
+      return beside.length ? `, except that ${beside.join(', and ')}` : '';
     };
     const asFields = (x) => ({ text: x.text, note: x.note, tags: x.tags, folder: x.folder, pinned: x.pinned, cards: x.cards ?? [], ...x.source });
     let busy = false;
@@ -346,7 +353,7 @@ export async function mountCalc(main, deps) {
           } }, 'Open it'));
         } else if (r.status === 409 && out.current) {
           base = out.current.edited;
-          say(`This phrase was changed in another window too. The fields now hold both versions.${lay(was, f, asFields(out.current))} Look them over and press Save again.`);
+          say(`This phrase was changed in another window too. The fields now hold both versions${lay(was, f, asFields(out.current))}. Look them over and press Save again.`);
         } else if (r.status === 404 && existing) {
           existing = null;
           say('This phrase was deleted in another window. Press Save again to save it as a new one.');
@@ -393,7 +400,7 @@ export async function mountCalc(main, deps) {
             h('button', { class: 'btn primary', onclick: submit }, 'Save')))));
     modal.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); submit(); return; }
-      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); leave(); return; }
+      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); if (!e.repeat) leave(); return; }   // held down, it would answer its own question
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) { e.preventDefault(); submit(); }
     });
     const close = () => modal.remove();
@@ -401,7 +408,7 @@ export async function mountCalc(main, deps) {
     noteIn.focus();
     if (typed) {
       const beside = lay(typed.was, typed.now, read());
-      if (!same(read(), was)) say(`It was saved already. What you typed is laid over it.${beside} Press Save to keep it.`);
+      if (!same(read(), was)) say(`It was saved already, and what you typed is laid over it${beside}. Press Save to keep it.`);
     }
   }
 
@@ -1155,7 +1162,7 @@ export async function mountCalc(main, deps) {
       } catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }   // it was deleted in another window, say
     }
     async function remove(p) {
-      try { await api(`/api/gematria/phrases/${p.id}`, { method: 'DELETE' }); toast('Moved to the trash'); await reload(); draw(); }
+      try { await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited)}`, { method: 'DELETE' }); toast('Moved to the trash'); await reload(); draw(); }
       catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }
     }
     // a small in-page dialog: the Mac app's window has no prompt()
@@ -1353,14 +1360,17 @@ export async function mountCalc(main, deps) {
       try { parsed = JSON.parse(await f.text()); } catch { toast('That file is not JSON'); return; }
       importModal(f.name, parsed);
     });
+    const closesOnEscape = (modal) => modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); modal.remove(); } });
     function importModal(name, payload) {
       const post = (dryRun) => api('/api/gematria/import', { method: 'POST', headers: JSON_H, body: JSON.stringify({ data: payload, dryRun }) });
       const box = h('div', {}, h('p', { class: 'md-note' }, 'Reading…'));
       const goBtn = h('button', { class: 'btn primary', disabled: '' }, 'Import');
       const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) modal.remove(); } },
-        h('div', { class: 'modal calc-modal' }, h('h3', {}, `Import ${name}`), box,
+        h('div', { class: 'modal calc-modal', role: 'dialog', 'aria-label': 'Import', tabindex: '-1' }, h('h3', {}, `Import ${name}`), box,
           h('div', { class: 'modal-foot' }, h('div', { class: 'right' }, h('button', { class: 'btn', onclick: () => modal.remove() }, 'Cancel'), goBtn))));
+      closesOnEscape(modal);
       document.querySelector('#modal-root').append(modal);
+      modal.firstElementChild.focus();
       post(true).then((r) => {
         fill(box,
           h('p', {}, [[r.created, 'new'], [r.skipped, 'already saved'], [r.errors, 'unreadable']].filter(([l]) => l.length).map(([l, what]) => `${fmt(l.length)} ${what}`).join(', ') || 'No phrases in this file.'),
@@ -1383,7 +1393,7 @@ export async function mountCalc(main, deps) {
       let list;
       try { list = await api('/api/gematria/trash'); } catch (e) { toast(e.message); return; }
       const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) modal.remove(); } });
-      const drawTrash = () => fill(modal, h('div', { class: 'modal calc-modal' },
+      const drawTrash = () => { fill(modal, h('div', { class: 'modal calc-modal', role: 'dialog', 'aria-label': 'Trash', tabindex: '-1' },
         h('h3', {}, list.length ? `Trash · ${list.length}` : 'Trash'),
         list.length ? h('table', { class: 'data' }, list.map((p) => h('tr', {},
           h('td', {}, p.text), h('td', { class: 'mono dim' }, String(p.deleted).slice(0, 10)),
@@ -1394,9 +1404,10 @@ export async function mountCalc(main, deps) {
               toast('Restored'); await reload(); draw(); drawTrash();
             } catch (e) { toast(e.message); }
           } }, 'Restore'))))) : h('p', { class: 'md-note' }, 'Nothing in the trash.'),
-        h('div', { class: 'modal-foot' }, h('div', { class: 'right' }, h('button', { class: 'btn', onclick: () => modal.remove() }, 'Close')))));
-      drawTrash();
+        h('div', { class: 'modal-foot' }, h('div', { class: 'right' }, h('button', { class: 'btn', onclick: () => modal.remove() }, 'Close'))))); modal.firstElementChild.focus(); };
+      closesOnEscape(modal);
       document.querySelector('#modal-root').append(modal);
+      drawTrash();
     }
 
     function drawTabs() {
