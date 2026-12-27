@@ -1002,7 +1002,7 @@ function bulkCard(scope, inView) {
     h('div', { class: 'dash-head' },
       h('div', {},
         h('h2', { style: 'margin:0' }, 'Chart Desk'),
-        h('p', { class: 'md-note', style: 'margin:4px 0 0' }, 'The local chart engine — everything computes on this Mac.')),
+        h('p', { class: 'md-note', style: 'margin:4px 0 0' }, 'The local chart engine — everything computes on this computer.')),
       h('div', { style: 'display:flex;gap:10px' },
         h('button', { class: 'btn primary', onclick: () => personModal() }, '+ New person'),
         h('button', { class: 'btn', onclick: () => castModal() }, 'Quick cast')),

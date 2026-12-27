@@ -1566,6 +1566,7 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.includes('# Vedic chart') && r.body.includes('# Human Design chart'), 'api: atlas.md');
       r = await j('/api/profiles/test-person-qa/chart.svg?style=south&varga=9');
       ok(r.status === 200 && r.body.startsWith('<svg'), 'api: chart.svg');
+      ok(/^<svg[^>]* class="varga-svg"/.test(r.body) && /<style>\.varga-svg text\{/.test(r.body), 'api: a chart drawn into a page styles only its own text');
       r = await j('/api/profiles/test-person-qa/varga?n=30');
       ok(r.status === 200 && r.body.bodies?.length > 0, 'api: varga view');
       r = await j('/api/profiles/test-person-qa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Test Person QA', category: 'other' }) });
