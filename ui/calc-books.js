@@ -165,7 +165,7 @@ export function openBooks(box, { h, fill, api, toast, fmt, counted }) {
       state.files.length ? h('div', { class: 'card' },
         h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, 'Your files')),
         folded('files', state.files, (f) => bookRow(f, waits, () => takeOut(f.unread || f.why ? f.file : f.title,
-          'The search stops looking through it, and Chart Desk deletes its copy. Your own file stays where it is.', `${LIBRARY}/files/${encodeURIComponent(f.file)}`)))) : null,
+          'The search stops looking through it. Its file moves to the folder “taken out” in Chart Desk’s data/library, and nothing is deleted.', `${LIBRARY}/files/${encodeURIComponent(f.file)}`)))) : null,
       state.folders.map((f) => h('div', { class: 'card' },
         h('div', { class: 'card-toolbar' },
           h('div', { class: 'calc-books-folder' }, h('h3', { style: 'margin:0' }, f.name), h('p', { class: 'calc-book-about' }, f.path)),

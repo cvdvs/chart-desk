@@ -488,6 +488,15 @@ const VAULT = join(QA, 'My Vault');
     s = await read();
     r = await j(`${A}/search?q=${enc('bell under')}`);
     ok(!s.folders.length && s.files.length === 3 && !files().includes('Salt Garden.epub') && !r.body.results.some((x) => x.kind === 'library') && snapshot() === untouched && untouched.includes('salt.epub'), 'books & notes: they leave the search; our copy is gone, the folder is as it was');
+    put('library/by hand.md', 'Words nobody else has.');
+    await j(`${LIB}/read`, 'POST'); await read();
+    const there = (await j(`${A}/search?q=${enc('nobody else has')}`)).body.total;
+    r = await j(`${LIB}/files/${enc('by hand.md')}`, 'DELETE');
+    put('library/by hand.md', 'Other words.');
+    const next = await j(`${LIB}/files/${enc('by hand.md')}`, 'DELETE'), aside = (name) => readFileSync(join(QA, 'library/taken out', name));
+    s = await read();
+    ok(there === 1 && r.body.kept === 'taken out/by hand.md' && next.body.kept === 'taken out/by hand (2).md' && String(aside('by hand.md')) === 'Words nobody else has.' && String(aside('by hand (2).md')) === 'Other words.' && aside('Salt Garden.epub').equals(SALT)
+      && s.files.length === 3 && (await j(`${A}/search?q=${enc('nobody else has')}`)).body.total === 0, 'books & notes: a file taken out is moved aside, never deleted, and the search does not read it there');
     ok(readdirSync(join(QA, 'gematria')).sort().join() === 'history,library,phrases.json,sources.json,trash.json' && !readdirSync(join(QA, 'library')).some((f) => f.startsWith('.')), 'books & notes: nothing half-written stays behind');
   } catch (e) { ok(false, `the API part stopped: ${e.stack}`); }
   child.kill();
