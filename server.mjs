@@ -43,7 +43,7 @@ import { compatMd } from './lib/md/compat.mjs';
 import { pairOn } from './lib/atlas/pairdate.mjs';
 import { pairOnMd } from './lib/md/pairdate.mjs';
 import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
-import { journalOf, periodStart, isNoteKey } from './lib/atlas/journal.mjs';
+import { journalOf } from './lib/atlas/journal.mjs';
 import { journalMd } from './lib/md/journal.mjs';
 import { aspects, aspectInputsOf, SIGNS } from './lib/engine/jyotish.js';
 import { makeGematria } from './lib/gematria/routes.mjs';
@@ -713,17 +713,17 @@ const server = createServer(async (req, res) => {
 
       if (!view) {
         if (req.method === 'GET') return send(res, 200, profile);
-        if (req.method === 'PATCH') return send(res, 200, saveProfile({ ...(await readBody(req)), slug }));
+        if (req.method === 'PATCH') return send(res, 200, saveProfile({ name: profile.name, ...(await readBody(req)), slug }));
         if (req.method === 'DELETE') { deleteProfile(slug); return send(res, 200, { deleted: slug }); }
       }
 
       // the dasha journal: one note per period, written on its own so two devices never overwrite each other's notes
       if (view === 'journal/note') {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text, base }' });
-        const { key, text, base } = await readBody(req);
-        const from = isNoteKey(key) ? periodStart(cachedCast(profile.birth), key) : undefined;
-        const { clash, ...saved } = saveDashaNote(slug, key, text, { base, from });
-        if (clash) return send(res, 409, { error: 'this note was changed since', key, current: clash });
+        const { key, text, ...more } = await readBody(req, 3_000_000);   // room for a note of 200,000 characters and one given up for it
+        const { birth } = getProfile(slug) ?? profile;                   // as it is by now
+        const { clash, ...saved } = saveDashaNote(slug, key, text, { ...more, cast: cachedCast(birth) });
+        if (clash) return send(res, 409, { error: 'this note was changed since', key: saved.key, current: clash });
         return send(res, 200, saved);
       }
 
@@ -762,8 +762,8 @@ const server = createServer(async (req, res) => {
     // "not computed" = an unsupported varga was asked for. That is a bad
     // request, not a server fault — and agents retry 500s, so it has to be 4xx.
     // A bad time zone is user input too — it was 500ing, and agents retry 500s.
-    const code = /required|bad |want |out of range|already exists|needs a birth time|not computed|Invalid time zone/i
-      .test(e.message) ? 400 : 500;
+    const code = e.status ?? (/required|bad |want |out of range|already exists|needs a birth time|not computed|Invalid time zone/i
+      .test(e.message) ? 400 : 500);
     return send(res, code, { error: e.message });
   }
 });

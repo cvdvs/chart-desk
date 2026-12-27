@@ -43,8 +43,8 @@ GET    /api/sky                            the sky RIGHT NOW, both zodiacs. vedi
 
 The app's Sky page (#/sky) is a planetarium over the same engine: stars, the 88
 constellations with a figure over each, the Milky Way, the planets and nodes, both
-zodiacs and the 27 nakshatras, for any place and moment or over someone's birth. It is
-drawn in the browser, so it has no route of its own. Its star data is ui/sky/*.json
+zodiacs and the 27 nakshatras, for any place, any moment from 1800 to 2399, or over
+someone's birth. It is drawn in the browser, so it has no route of its own. Its star data is ui/sky/*.json
 (built from d3-celestial, BSD-3-Clause, by scripts/build-sky-data.mjs).
 
 Profiles live as plain JSON in data/profiles/<slug>.json — agents with filesystem
@@ -170,9 +170,10 @@ GET /api/profiles/:slug/journal            the nine mahadashas from birth, each 
                                            combustion, house, the houses the lord rules,
                                            ashtakavarga bindus, the mahadasha's tara, a sub-lord's
                                            place from the main lord. Texture, not a verdict. `loose`:
-                                           notes whose period is not on this chart any more, since
-                                           the birth details changed. With no birth time every date
-                                           is counted from noon and can be off by years.
+                                           notes set aside because the birth details changed and
+                                           this chart gives their years to another period (`now`).
+                                           With no birth time every date is counted from noon and
+                                           can be off by years.
 GET /api/profiles/:slug/journal.md         the same, as Markdown (sub-sub-periods only where noted)
 POST /api/profiles/:slug/journal/note      { key, text, base } writes one note. key = one to three
                                            lords joined by "/": Jupiter, Jupiter/Saturn,
@@ -181,9 +182,14 @@ POST /api/profiles/:slug/journal/note      { key, text, base } writes one note. 
                                            read (null for none): when the note was changed since and
                                            your text would drop words of it, nothing is written and
                                            the answer is a 409 with the `current` one. Send base
-                                           always; without it the note is replaced. They live in the
-                                           profile as `dashaNotes`: { key: { text, at, from } }. A
-                                           PATCH of the profile with some of them leaves the others.
+                                           always; without it the note is replaced. The answer is
+                                           { key, text, at }. A note belongs to the years it was
+                                           written about: one from `loose` has its first day in its
+                                           key, Jupiter/Saturn@2004-03-14, and goes back to its
+                                           period when the birth details do. Notes live in the
+                                           profile as `dashaNotes`: { key: { text, at, from, to } }.
+                                           A PATCH of the profile with some of them leaves the
+                                           others, and is a 409 when one you read was changed since.
 
 ## Tropical — the solar return and synastry
 

@@ -2272,67 +2272,98 @@ const DIGNITY_WORDS = { exalted: 'exalted', mulatrikona: 'mulatrikona', own: 'ow
 
 // A note being written lives here and in the browser's storage until the server has it, not in
 // its box on the page. So the page can redraw, the app can close and the server can be away for
-// a while, and what was typed is still there and gets saved.
+// a while, and what was typed is still there and gets saved. Each window keeps its own drafts,
+// because two can be open on the same note.
 const unsaved = new Map();        // "river-okafor|Jupiter/Saturn" → { id, slug, key, text, base, … }
-const NOTE = 'cd-note:';
+const savedHere = new Map();      // the same id → { text, at, when }: the last save of this window
+const NOTE = 'cd-note:', WINDOW = Math.random().toString(36).slice(2, 10);
+const lockOf = (win) => `cd-window:${win}`;
+navigator.locks?.request(lockOf(WINDOW), () => new Promise(() => {})).catch(() => {});   // held for as long as this window is open
+const boxes = new Map();          // the same id → its box on the page
+const leftBehind = new Set();     // ids with words from a closed window, while their box is in use here
+let notesChanged = () => {};      // the open journal lists what is still waiting
 function keepNote(n) {
   unsaved.set(n.id, n);
-  n.t = Date.now();
-  n.kept = store.set(NOTE + n.id, { text: n.text, base: n.base, t: n.t });
+  const { text, base, from, to, created, gaveUp } = n;
+  n.kept = store.set(`${NOTE}${n.id}|${WINDOW}`, { text, base, from, to, created, gaveUp });
 }
 function dropNote(n) {
   clearTimeout(n.timer);
   unsaved.delete(n.id);
-  if ((store.get(NOTE + n.id, null)?.t ?? 0) <= n.t) store.drop(NOTE + n.id);   // a later one is being written in another window
+  store.drop(`${NOTE}${n.id}|${WINDOW}`);
 }
 const sendSoon = (n, ms) => { clearTimeout(n.timer); n.timer = setTimeout(() => sendNote(n), ms); };
 /** Save one note. One request at a time, since the next one starts from what this one saved. */
 function sendNote(n) {
   clearTimeout(n.timer);
   if (n.sending || n.clash) return n.sending;
-  const text = n.text, body = JSON.stringify({ key: n.key, text, base: n.base });
+  const { key, text, base, from, to, created, gaveUp } = n, body = JSON.stringify({ key, text, base, from, to, created, gaveUp });
+  n.sent = (n.sent ?? new Set()).add(text);                             // the server may have it even if the answer gets lost
   n.sending = (async () => {
-    let done = false;
+    let done = false, moved = false;
     n.problem = null;
     try {
       // keepalive: the save completes even if the page is closed straight after (browsers allow that up to 64 KB)
-      const r = await fetch(`/api/profiles/${n.slug}/journal/note`, { method: 'POST', keepalive: body.length < 20000, headers: { 'Content-Type': 'application/json' }, body });
+      const r = await fetch(`/api/profiles/${n.slug}/journal/note`, { method: 'POST', keepalive: body.length < 20000, signal: AbortSignal.timeout(10_000 + body.length / 10), headers: { 'Content-Type': 'application/json' }, body });
       const a = await r.json().catch(() => ({}));
-      if (r.ok) {
-        n.base = a.at;
-        if (n.period) n.period.noteAt = a.at;
+      if (r.ok && typeof a.text === 'string' && a.text.endsWith(text.trim() ? text : '')) {
+        moved = a.key !== key;                                          // the birth details changed since this page was opened
+        n.base = moved ? null : a.at;
+        n.gaveUp = undefined;
+        n.sent.clear();
+        if (!moved) savedHere.set(n.id, { text: a.text, at: a.at, when: performance.now() });
+        if (!moved && n.period) n.period.noteAt = a.at;
         done = n.text === text;
         if (done) dropNote(n); else { keepNote(n); sendSoon(n, 900); }   // more was typed meanwhile
-      } else if (r.status === 409) n.clash = a.current;                 // changed in another window
-      else if (r.status < 500) n.problem = `Not saved: ${String(a.error ?? r.status).replace(/^bad text: /, '')}.`;
-      else throw new Error(a.error);
+      } else if (r.ok) throw new Error('something else answers at this address');
+      else if (r.status === 409 && n.sent.delete(text) && n.sent.has(a.current?.text)) {   // our own words, from a save whose answer got lost
+        n.base = a.current.at;
+        sendSoon(n, 0);
+      } else if (r.status === 409 && a.current) {                       // changed in another window
+        n.clash = a.current;
+        if (!boxes.get(n.id)?.isConnected) toast(`A note of ${S.profiles.find((p) => p.slug === n.slug)?.name ?? n.slug} was also changed in another window. Their Journal asks which one to keep.`, 6000);
+      } else if (r.status < 500) n.problem = `Not saved: ${String(a.error ?? r.status).replace(/^bad text: /, '')}.`;
+      else throw new Error(a.error || 'Chart Desk can’t be reached');
     } catch (e) {                                                      // the server is away, or can't write
-      n.problem = `Not saved yet: ${e instanceof TypeError ? 'Chart Desk isn’t answering' : e.message}. ${n.kept ? 'Your words are kept in this browser' : 'Keep this page open'}, and it tries again every few seconds.`;
+      const away = e instanceof TypeError || e instanceof DOMException;
+      n.problem = `Not saved yet: ${away ? 'Chart Desk isn’t answering' : e.message}. ${n.kept ? 'Your words are kept in this browser' : 'Keep this page open'}, and it tries again every few seconds.`;
       sendSoon(n, 5000);
     }
     n.sending = null;
-    n.show?.(done);
+    n.show?.(done, moved);
+    notesChanged();
   })();
   return n.sending;
 }
-/** Take up notes a closed window left in the browser's storage (a window still open saves its own within seconds). */
-function gatherNotes(slug = '', olderThan = 0) {
-  try {
-    for (const k of Object.keys(localStorage)) {
-      const id = k.slice(NOTE.length);
-      if (!k.startsWith(NOTE) || (slug && !id.startsWith(`${slug}|`)) || unsaved.has(id)) continue;
-      const d = store.get(k, null);
-      if (typeof d?.text !== 'string' || Date.now() - d.t < olderThan) continue;
-      const n = { id, slug: id.split('|')[0], key: id.split('|')[1], text: d.text, base: d.base, t: d.t, kept: true };
-      unsaved.set(id, n);
-      sendSoon(n, 900);
-    }
-  } catch { /* the browser's storage is switched off */ }
+/**
+ * Take up what closed windows left in the browser's storage. A window that is still open saves its
+ * own. Where this window has a box open on the same period, the journal offers them instead: they
+ * must not get mixed up with what is being typed.
+ */
+async function gatherNotes(slug = '') {
+  const locks = await navigator.locks?.query().catch(() => null);
+  const open = new Set(locks?.held.map((l) => l.name));
+  for (const id of leftBehind) if (!slug || id.startsWith(`${slug}|`)) leftBehind.delete(id);   // another window may have taken it up since
+  let slots = [];
+  try { slots = Object.keys(localStorage).filter((k) => k.startsWith(NOTE)); } catch { /* the browser's storage is switched off */ }
+  for (const slot of slots) {
+    const [who, key, win] = slot.slice(NOTE.length).split('|'), id = `${who}|${key}`, d = store.get(slot, null);
+    if (win === WINDOW || open.has(lockOf(win)) || (slug && who !== slug) || typeof d?.text !== 'string') continue;
+    const person = S.profiles.find((p) => p.slug === who);
+    if (!person || (d.created && person.created && d.created !== person.created)) continue;   // deleted since: it waits, in case they come back
+    if (unsaved.has(id) || boxes.get(id)?.isConnected) { leftBehind.add(id); continue; }
+    const n = { ...d, id, slug: who, key };
+    keepNote(n);
+    if (n.kept) store.drop(slot);
+    sendSoon(n, 900);
+  }
+  notesChanged();
 }
-setTimeout(() => gatherNotes('', 5000), 10_000);
+setTimeout(() => gatherNotes(), 5000);
+setInterval(() => gatherNotes(), 30_000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const n of unsaved.values()) sendNote(n); });
 
-function tabJournal(pane, p) {
+function tabJournal(pane, p, at = null) {
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Opening the journal…'));
   pane.replaceChildren(holder);
   const openKey = `cd-journal-open-${p.slug}`, pickKey = `cd-journal-md-${p.slug}`;
@@ -2364,43 +2395,64 @@ function tabJournal(pane, p) {
   const phone = matchMedia('(max-width: 760px)').matches;
 
   // a note box: grows with its text, saves a moment after typing stops and on leaving it
+  const btn = (label, onclick) => h('button', { class: 'btn sm', onclick }, label);
+  const lords = (key) => key.split('@')[0].split('/').join(' / ');
   const noteBox = (period, placeholder, onText) => {
     const id = `${p.slug}|${period.key}`;
     const rowsFor = (t) => Math.min(14, Math.max(1, t.split('\n').length + Math.floor(t.length / 90)));
-    const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(period.note)), placeholder }, period.note);
+    const start = unsaved.get(id)?.text ?? period.note;
+    const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(start)), placeholder, 'data-key': period.key }, start);
     const status = h('span', { class: 'jr-saved' });
     const msg = h('div', { class: 'jr-msg', role: 'status' });
+    let given = null;                                       // the version put aside for the other one, until more is typed
     const put = (text) => { period.note = text; ta.rows = rowsFor(text); onText?.(text); };   // the journal in memory follows the box
-    const show = (saved) => {
+    const draft = () => follow(unsaved.get(id) ?? { id, slug: p.slug, key: period.key, base: period.noteAt, from: period.start.slice(0, 10), to: period.end.slice(0, 10), created: p.created });
+    const show = (saved, moved) => {
       const n = unsaved.get(id);
       status.textContent = saved ? 'saved' : '';
       if (saved) setTimeout(() => { status.textContent = ''; }, 1600);
-      const settle = (text) => {
+      if (moved) ta.readOnly = true;
+      const settle = (text, gaveUp) => {
+        given = gaveUp === undefined ? null : { text: gaveUp, clash: n.clash, base: n.base };   // with its old base the question is asked again, in any window
         n.base = period.noteAt = n.clash.at;
         ta.value = n.text = text;
+        n.gaveUp = gaveUp;
         n.clash = null;
         put(text);
         keepNote(n);
         sendNote(n);
         show();
       };
-      msg.replaceChildren(...(n?.clash ? [
-        'This note was also changed in another window. It reads:',
-        h('div', { class: 'jr-other' }, n.clash.text),
-        h('button', { class: 'btn sm', onclick: () => settle(`${n.clash.text}\n\n${n.text}`) }, 'Keep both'), ' ',
-        h('button', { class: 'btn sm', onclick: () => settle(n.clash.text) }, 'Take the other one'),
-      ] : n?.problem ? [n.problem] : []));
+      msg.replaceChildren(...(moved ? ['The birth details changed since this page was opened. What you wrote is kept under “Notes without a period”. ', btn('Open the journal again', () => tabJournal(pane, p))]
+        : n?.clash ? [
+          'This note was also changed in another window. It reads:',
+          h('div', { class: 'jr-other' }, n.clash.text),
+          btn('Keep both', () => settle(`${n.clash.text}\n\n${n.text}`)), ' ',
+          btn('Take the other one', () => settle(n.clash.text, n.text)),
+        ] : n?.problem ? [n.problem]
+          : given ? ['Your version was put aside. ', btn('Bring it back', () => {
+            const back = draft();
+            Object.assign(back, given);
+            given = null;
+            ta.value = back.text;
+            put(back.text);
+            keepNote(back);
+            show();
+          })] : []));
+      notesChanged();
     };
     const follow = (n) => Object.assign(n, { period, show });
+    boxes.set(id, ta);
     ta.addEventListener('input', () => {
       put(ta.value);
-      const n = follow(unsaved.get(id) ?? { id, slug: p.slug, key: period.key, base: period.noteAt });
+      const n = draft();
       n.text = ta.value;
       keepNote(n);
       sendSoon(n, 900);
+      if (given) { given = null; show(); }
     });
     ta.addEventListener('blur', () => { const n = unsaved.get(id); if (n) sendNote(n); });
-    if (unsaved.has(id)) { follow(unsaved.get(id)); show(); }
+    if (unsaved.has(id)) { put(draft().text); show(); }
     return h('div', { class: 'jr-notebox' }, ta, status, msg);
   };
   // a folding row whose body is built the first time it opens
@@ -2454,10 +2506,10 @@ function tabJournal(pane, p) {
   // notes whose period is not on this chart any more, since the birth details changed
   const looseCard = (loose) => h('div', { class: 'card jr-loose' },
     h('h3', {}, 'Notes without a period'),
-    h('p', { class: 'md-note' }, 'The birth details changed after these were written, and their periods are not on this chart. Copy the words to the period they belong to, then remove them here.'),
+    h('p', { class: 'md-note' }, 'The birth details changed after these were written, and this chart gives their years to other periods. Copy the words to the period they belong to, then remove them here.'),
     loose.map((n) => {
       const row = h('div', { class: 'jr-looserow' },
-        h('div', { class: 'jr-when' }, n.key.split('/').join(' / '), n.from ? ` · from ${day(n.from)}` : ''),
+        h('div', { class: 'jr-when' }, lords(n.key), n.from ? ` · ${day(n.from)}${n.to ? ` – ${day(n.to)}` : ''}` : '', n.now ? `, now ${lords(n.now)}` : ''),
         h('div', { class: 'jr-other' }, n.note),
         h('button', {
           class: 'btn sm', onclick: async () => {
@@ -2472,15 +2524,14 @@ function tabJournal(pane, p) {
     }));
 
   // what is still unsaved goes to the server first, so the journal comes back with it
-  gatherNotes(p.slug);
   const mine = () => [...unsaved.values()].filter((n) => n.slug === p.slug);
-  Promise.all(mine().map(sendNote)).then(() => api(`/api/profiles/${p.slug}/journal`)).then((j) => {
+  let asked = 0;
+  gatherNotes(p.slug).then(() => Promise.all(mine().map(sendNote))).then(() => { asked = performance.now(); return api(`/api/profiles/${p.slug}/journal`); }).then((j) => {
     if (!holder.isConnected) return;
-    const all = new Map(j.periods.flatMap((md) => [md, ...md.antardashas.flatMap((ad) => [ad, ...ad.pratyantardashas])]).map((x) => [x.key, x]));
-    for (const n of mine()) {                       // typed here and not saved yet: that is what the page shows
-      const period = all.get(n.key);
-      if (period?.note === n.text) dropNote(n);
-      else if (period) { n.period = period; period.note = n.text; }
+    for (const x of j.periods.flatMap((md) => [md, ...md.antardashas.flatMap((ad) => [ad, ...ad.pratyantardashas])])) {
+      const id = `${p.slug}|${x.key}`, s = savedHere.get(id), n = unsaved.get(id);
+      if (s?.when > asked) { x.note = s.text; x.noteAt = s.at; }   // saved while the journal was on its way
+      if (n) x.note = n.text;                                       // typed here and not saved yet: that is what the page shows
     }
     let pick = store.get(pickKey, null);
     if (!j.periods.some((md) => md.key === pick)) pick = (j.periods.find((md) => md.now) ?? j.periods[0]).key;
@@ -2495,6 +2546,23 @@ function tabJournal(pane, p) {
     strip.append(...j.periods.map((md) => h('button', { 'data-md': md.key, onclick: () => show(md.key) },
       glyph(md.lord), ` ${md.lord} `, h('span', { class: 'jr-tabage' }, `${md.ageStart}–${md.ageEnd}`), md.now ? ' ●' : '')));
     strip.addEventListener('scroll', () => edgeFade(strip), { passive: true });
+    // notes that wait for an answer or for the server, wherever in the journal they are
+    const waiting = h('div', { class: 'jr-msg jr-waiting', role: 'status' });
+    const reveal = (key) => {
+      const [md, ad, pd] = key.split('/');
+      if (ad) remember(`${md}/${ad}`, true);
+      if (pd) remember(`${md}/${ad}#pds`, true);
+      show(md);
+      const box = view.querySelector(`[data-key="${key}"]`);
+      box?.scrollIntoView({ block: 'center' });
+      box?.focus({ preventScroll: true });
+    };
+    notesChanged = () => {
+      const held = mine().filter((n) => n.clash || n.problem), left = [...leftBehind].filter((id) => id.startsWith(`${p.slug}|`)).map((id) => id.split('|')[1]);
+      waiting.replaceChildren(
+        ...(held.length ? ['Not saved yet: ', ...held.map((n) => btn(lords(n.key), () => reveal(n.key)))] : []),
+        ...(left.length ? [h('div', {}, 'Typed in a window that was closed, and not saved: ', left.map((key) => btn(lords(key), () => tabJournal(pane, p, key))))] : []));
+    };
     const save = h('button', {
       class: 'btn sm', onclick: async () => {
         try { downloadText(await apiText(`/api/profiles/${p.slug}/journal.md`), `${p.slug}-journal.md`); toast('Saved to Downloads'); }
@@ -2507,8 +2575,10 @@ function tabJournal(pane, p) {
     holder.replaceChildren(...[   // the DOM's own replaceChildren would print a null as text
       h('div', { class: 'card-toolbar jr-toolbar', style: 'margin:0 0 4px' }, h('h3', { style: 'margin:0' }, 'Dasha journal'), save),
       j.timeUnknown ? h('p', { class: 'warnnote' }, 'No birth time: the dashas are counted from noon, so their dates can be off by years. The houses, lordships and bindus are left out.') : null,
-      strip, view, j.loose.length ? looseCard(j.loose) : null, rule].filter(Boolean));
+      waiting, strip, view, j.loose.length ? looseCard(j.loose) : null, rule].filter(Boolean));
     show(pick);
+    notesChanged();
+    if (at) reveal(at);
     edgeFade(strip);
     strip.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }).catch((e) => holder.replaceChildren(h('p', { class: 'warnnote' }, e.message)));
@@ -2670,8 +2740,8 @@ function tabExport(pane, p) {
           class: 'btn danger', onclick: async () => {
             if (!confirm(`Delete ${p.name}? The profile file is removed (charts are recomputable).`)) return;
             await api(`/api/profiles/${p.slug}`, { method: 'DELETE' });
-            gatherNotes(p.slug);   // and what was typed for them but not saved
-            for (const n of unsaved.values()) if (n.slug === p.slug) dropNote(n);
+            // what was typed for them and not saved stays in the browser, in case they come back from the trash
+            for (const n of unsaved.values()) if (n.slug === p.slug) { clearTimeout(n.timer); unsaved.delete(n.id); }
             toast('Deleted');
             location.hash = '';
             loadProfiles();

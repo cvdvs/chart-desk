@@ -9,7 +9,7 @@
 // Exit 0 = everything green. All births used here are reference
 // vectors or synthetic fixtures — no real profile data.
 // ============================================================
-import { readFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, rmSync, writeFileSync, chmodSync, statSync } from 'node:fs';
 import { norm360, positions, ayanamsa, sidereal, ascendant, nakshatraOf, TEST_FIXTURES as EPH_FIX } from '../lib/engine/ephemeris.js';
 import { buildVedicChart } from '../lib/engine/jyotish.js';
 import { buildHDChart, TEST_FIXTURES as HD_FIX } from '../lib/engine/humandesign.js';
@@ -1450,7 +1450,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // ————— 6l · the dasha journal —————
 {
-  const { journalOf, spanOf, isNoteKey, periodStart } = await import('../lib/atlas/journal.mjs');
+  const { journalOf, spanOf, isNoteKey, periodOf } = await import('../lib/atlas/journal.mjs');
   const { journalMd } = await import('../lib/md/journal.mjs');
   const c = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
   const notes = { 'Mercury/Moon': { text: 'new keys\nand a new door', at: '2026-01-01' }, 'Mercury/Moon/Saturn': { text: 'a pd note', at: '2026-01-01' } };
@@ -1494,12 +1494,23 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   const kept = { Jupiter: { text: 'a childhood', at: '2026-01-01', from: '1990-06-15' }, 'Ketu/Moon': { text: 'by hand, no date' }, Venus: 'only text' };
   const moved = journalOf(castAll({ date: '1990-06-17', time: '02:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' }), kept);
   const jup = moved.periods.find((x) => x.key === 'Jupiter');
-  ok(jup.ageStart > 60 && jup.note === '' && moved.loose.length === 1 && moved.loose[0].key === 'Jupiter' && moved.loose[0].from === '1990-06-15'
-    && journalMd(moved, { name: 'QA' }).includes('**Jupiter** · from 1990-06-15: a childhood'),
+  ok(jup.ageStart > 60 && jup.note === '' && moved.loose.length === 1 && moved.loose[0].key === 'Jupiter@1990-06-15' && moved.loose[0].from === '1990-06-15'
+    && journalMd(moved, { name: 'QA' }).includes('**Jupiter** · 1990-06-15: a childhood'),
     `journal: after a corrected birth date the note of a first period does not jump to age ${jup.ageStart}, it is listed on its own`);
   ok(moved.periods.find((x) => x.key === 'Venus').note === 'only text' && journalOf(c, kept).loose.length === 0, 'journal: a note written into the file by hand counts, as text alone or without its date');
-  ok(periodStart(c, 'Jupiter') === '1990-06-15' && periodStart(c, 'Mercury/Moon') === moon.start.slice(0, 10) && periodStart(c, 'Jupiter/Saturn/Sun') === null && !isNoteKey(['Jupiter']),
-    'journal: the day a period starts on this chart, from birth at the earliest, or none when it ended before');
+  ok(periodOf(c, 'Jupiter').from === '1990-06-15' && periodOf(c, 'Mercury/Moon').from === moon.start.slice(0, 10) && periodOf(c, 'Mercury/Moon').to === moon.end.slice(0, 10) && periodOf(c, 'Jupiter/Saturn/Sun') === null,
+    'journal: the days a period runs on this chart, from birth at the earliest, or none when it ended before');
+  ok(isNoteKey('Jupiter/Saturn@2004-03-14') && !['Jupiter@', 'Jupiter@2004', 'Jupiter@2004-02-31x', '@2004-03-14', 'Jupiter@2004-03-14@2004-03-14', ''].some(isNoteKey) && !isNoteKey(['Jupiter']), 'journal: a note set aside is named by its period and the day that began');
+  // the same birth, corrected: a note follows its period while that still has the years it was written about
+  const born = { date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' };
+  const written = Object.fromEntries(['Jupiter', 'Saturn', 'Mercury/Moon', 'Mercury/Moon/Saturn'].map((k) => [k, { text: `about ${k}`, at: '2026-01-01', ...periodOf(c, k) }]));
+  const after = (b, notes = written) => { const x = journalOf(castAll({ ...born, ...b }), notes); return { on: x.periods.flatMap((md) => [md, ...md.antardashas, ...md.antardashas.flatMap((ad) => ad.pratyantardashas)]).filter((y) => y.note).map((y) => y.key).join(), loose: x.loose.map((y) => y.key).join(), x }; };
+  const few = after({ time: '14:34' }), hour = after({ time: '15:30' }), dayBefore = after({ date: '1990-06-14' });
+  ok(few.on === 'Jupiter,Saturn,Mercury/Moon,Mercury/Moon/Saturn' && !few.loose, 'journal: a birth time corrected by minutes leaves every note where it was');
+  ok(hour.on === 'Jupiter,Saturn,Mercury/Moon' && hour.loose === `Mercury/Moon/Saturn@${written['Mercury/Moon/Saturn'].from}` && /^Mercury\/\w+\/\w+$/.test(hour.x.loose[0].now) && hour.x.loose[0].now !== 'Mercury/Moon/Saturn', 'journal: by an hour, the note of a few weeks is set aside, with the period that has those weeks now');
+  ok(dayBefore.on === '' && dayBefore.loose.split(',').length === 4, 'journal: by a day, no note stays under a name that has other years now');
+  const aside = Object.fromEntries(dayBefore.x.loose.map((y) => [y.key, { text: y.note, at: y.noteAt, to: y.to }]));
+  ok(after({}, aside).on === few.on && after({}, { ...aside, Saturn: { text: 'a newer one', at: '2026-02-01', ...periodOf(c, 'Saturn') } }).loose === `Saturn@${written.Saturn.from}`, 'journal: when the birth is put back, so are the notes, and none is written over');
 }
 
 // ————— 6m · two people on a date —————
@@ -1810,6 +1821,60 @@ await new Promise((resolve) => {
       ok(r.status === 200 && copies() === before, 'api: words only added to what is there are saved, and need no copy of the old file');
       r = await note({ key: 'Venus', text: 'other words', base: r.body.at });
       ok(r.status === 200 && copies() === before + 1, 'api: when words go, the old file is kept in data/history');
+      for (const [was, now] of [['Paid 1000', 'Paid 100'], ['a\na\n', 'a\n'], ['banana', 'bana']]) {
+        await note({ key: 'Sun', text: was });
+        r = await note({ key: 'Sun', text: now, base: '2020-01-01T00:00:00.000Z' });
+        ok(r.status === 409 && read().dashaNotes.Sun.text === was, `api: ${JSON.stringify(was)} → ${JSON.stringify(now)} drops something, so an old base is refused`);
+      }
+      // a version given up for the other one goes into the history
+      const venus = read().dashaNotes.Venus, kept = copies();
+      r = await note({ key: 'Venus', text: venus.text, base: venus.at, gaveUp: 'my own version' });
+      const last = readdirSync(join(ROOT_DIR, 'data/history')).filter((f) => f.startsWith('tag-test-qa')).sort().at(-1);
+      ok(r.status === 200 && r.body.at === venus.at && copies() === kept + 1 && JSON.parse(readFileSync(join(ROOT_DIR, 'data/history', last), 'utf8')).dashaNotes.Venus.text === 'my own version', 'api: a version put aside for another one is kept in data/history');
+      // a page that still shows the chart from before a correction
+      const old = read(), { from: sat0, to: sat1 } = (({ start, end }) => ({ from: start.slice(0, 10), to: end.slice(0, 10) }))((await j('/api/profiles/tag-test-qa/journal')).body.periods.find((x) => x.key === 'Saturn'));
+      await note({ key: 'Saturn', text: 'the first years', from: sat0, to: sat1, base: null });
+      r = await patch('tag-test-qa', { birth: { ...old.birth, date: '1985-03-02' } });
+      const { loose } = (await j('/api/profiles/tag-test-qa/journal')).body, saturn = loose.find((x) => x.key === `Saturn@${sat0}`);
+      ok(saturn?.note === 'the first years' && saturn.to === sat1, 'api: after a corrected birth date a note is listed with the years it was written about');
+      r = await note({ key: 'Saturn', text: 'the first years, and more', from: sat0, to: sat1, base: saturn.noteAt });
+      ok(r.status === 200 && r.body.key === `Saturn@${sat0}` && read().dashaNotes[`Saturn@${sat0}`].text === 'the first years, and more' && !read().dashaNotes.Saturn, 'api: words from a page with the older chart stay with those years');
+      r = await note({ key: 'Saturn', text: 'other words', from: sat0, to: sat1, base: null });
+      ok(r.body.text === 'the first years, and more\n\nother words', 'api: and when they differ from what is there, both are kept');
+      r = await note({ key: 'Saturn', text: 'Saturn as it is now', base: null });
+      ok(r.status === 200 && read().dashaNotes.Saturn.text === 'Saturn as it is now' && read().dashaNotes[`Saturn@${sat0}`].text.startsWith('the first years'), 'api: the period of the same name on the new chart has a note of its own');
+      r = await note({ key: `Saturn@${sat0}`, text: '' });
+      ok(r.status === 200 && !read().dashaNotes[`Saturn@${sat0}`] && read().dashaNotes.Saturn, 'api: a note set aside can be removed');
+      writeFileSync(file, JSON.stringify({ ...read(), dashaNotes: { ...read().dashaNotes, Ketu: 'by hand, no years', Moon: { note: 'a field we do not know' }, 'my own list': ['x'] } }, null, 2));
+      const ketu = (await j('/api/profiles/tag-test-qa/journal')).body.periods.find((x) => x.key === 'Ketu');
+      await patch('tag-test-qa', { birth: old.birth });
+      ok(ketu.note === 'by hand, no years' && read().dashaNotes[`Ketu@${ketu.start.slice(0, 10)}`]?.text === ketu.note && read().dashaNotes.Venus, 'api: a note without years learns them before the birth details change, and the notes of the first chart come back with it');
+      await note({ key: 'Rahu', text: 'one more' });
+      ok(read().dashaNotes.Moon?.note === 'a field we do not know' && read().dashaNotes['my own list'][0] === 'x' && read().dashaNotes.Rahu.text === 'one more', 'api: what the journal cannot read stays in the file');
+      writeFileSync(file, JSON.stringify({ ...read(), birth: { ...old.birth, tz: 'Nowhere/Land' } }, null, 2));
+      r = await patch('tag-test-qa', { birth: old.birth });
+      ok(r.status === 200 && read().dashaNotes.Venus, 'api: birth details broken by hand can still be corrected');
+      // someone deleted, and someone new with the same name
+      r = await note({ key: 'Venus', text: 'for the first one', created: '2020-01-01T00:00:00.000Z' });
+      ok(r.status === 404 && !JSON.stringify(read()).includes('for the first one'), 'api: a draft for someone deleted is not written to a new person with the same name');
+      r = await note({ key: 'Venus', text: 'x', from: 'yesterday' });
+      ok(r.status === 400, 'api: a day that is not one is a 400');
+      // a whole profile read a while ago and sent back
+      const stale = read();
+      await note({ key: 'Venus', text: 'newer words', base: stale.dashaNotes.Venus.at });
+      r = await patch('tag-test-qa', { ...stale, name: 'Tag Test QA' });
+      ok(r.status === 409 && read().dashaNotes.Venus.text === 'newer words', 'api: an older profile sent back whole does not put its notes over newer ones (409)');
+      const fresh = read(), at = fresh.dashaNotes.Venus.at;
+      r = await patch('tag-test-qa', { ...fresh, dashaNotes: { ...fresh.dashaNotes, Venus: { ...fresh.dashaNotes.Venus, text: 'edited by an agent' } } });
+      ok(r.status === 200 && read().dashaNotes.Venus.text === 'edited by an agent' && read().dashaNotes.Venus.at > at, 'api: one read just now can be edited and sent back, and open pages notice');
+      if (process.platform !== 'win32') {
+        chmodSync(file, 0o600);
+        await note({ key: 'Venus/Venus', text: 'x' });
+        ok((statSync(file).mode & 0o777) === 0o600, 'api: a profile file keeps its permissions');
+      }
+      await patch('tag-test-qa', { dashaNotes: null });
+      await note({ key: 'Mercury', text: 'x' });
+      await note({ key: 'Venus', text: 'other words' });
       for (const [what, body] of [['no text', { key: 'Venus' }], ['an object for text', { key: 'Venus', text: { a: 1 } }], ['a list for a key', { key: ['Venus'], text: 'x' }], ['null', null]]) {
         r = await note(body);
         ok(r.status === 400 && read().dashaNotes.Venus.text === 'other words', `api: a journal note with ${what} is a 400 and changes nothing`);
