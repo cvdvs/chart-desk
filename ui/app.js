@@ -1137,6 +1137,7 @@ const TAB_GROUPS = [
   { key: 'tropical', label: 'Tropical', tabs: [['tropical']] },
   { key: 'hd', label: 'Human Design', tabs: [['hd']] },
   { key: 'matrix', label: 'Matrix', tabs: [['matrix']] },
+  { key: 'journal', label: 'Journal', tabs: [['journal']] },
   { key: 'compat', label: 'Compatibility', tabs: [['compat']], apart: true },
   { key: 'export', label: 'Export', tabs: [['export']] },
 ];
@@ -1194,6 +1195,7 @@ function renderTab(pane, p, cast) {
   if (t === 'tropical') return tabTropical(pane, p, cast);
   if (t === 'hd') return tabHD(pane, p, cast);
   if (t === 'matrix') return tabMatrix(pane, p, cast);
+  if (t === 'journal') return tabJournal(pane, p);
   if (t === 'export') return tabExport(pane, p);
 }
 
@@ -2142,6 +2144,164 @@ const mdSpan = (text) => {
   return span;
 };
 
+// ————— JOURNAL: a life through the Vimshottari dashas, with notes —————
+// One mahadasha at a time, picked from a row of the nine. Inside it the
+// antardashas fold open one by one: closed, a single line (symbol, age,
+// dates, the main Matrix card, what eases or strains it, the start of the
+// note); open, the lord's geometry, the factors, the note and its own
+// sub-periods. Choices and open rows are remembered per person; on a first
+// visit the running mahadasha, antardasha and pratyantardasha are open.
+const DIGNITY_WORDS = { exalted: 'exalted', mulatrikona: 'mulatrikona', own: 'own sign', friend: 'friend’s sign', enemy: 'enemy’s sign', debilitated: 'debilitated' };
+let journalFlush = null;
+function tabJournal(pane, p) {
+  const holder = h('div', {}, h('p', { class: 'md-note' }, 'Opening the journal…'));
+  pane.replaceChildren(holder);
+  const openKey = `cd-journal-open-${p.slug}`, pickKey = `cd-journal-md-${p.slug}`;
+  const opened = new Set(store.get(openKey, []));
+  const firstVisit = !store.get(pickKey, null);
+  const remember = (key, isOpen) => { if (isOpen) opened.add(key); else opened.delete(key); store.set(openKey, [...opened]); };
+  const dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const day = (iso) => dayFmt.format(Date.parse(iso));
+  const spanText = (s) => [s.years ? `${s.years}y` : '', s.months ? `${s.months}m` : '', `${s.days}d`].filter(Boolean).join(' ');
+  const deg = (d) => `${Math.floor(d)}°${String(Math.floor((d % 1) * 60)).padStart(2, '0')}′`;
+  const glyph = (lord, cls = 'jr-glyph') => {
+    const b = lord.toLowerCase();
+    return h('span', { class: `sky-sym ${cls}`, style: `--pc:${PLANET_COLOR[b] ?? 'var(--ink-2)'}`, title: lord }, PLANET_GLYPH[b] ?? '·');
+  };
+  const geoLine = (g) => h('div', { class: 'jr-geo' },
+    h('span', { class: 'sky-sym', style: `--pc:${signColor(g.signName)}`, title: g.signName }, signGlyph(g.signName)), ' ',
+    [`${g.signName} ${deg(g.deg)}${g.retro ? ' R' : ''}`, `${g.nakshatra} ${g.pada}`, g.house ? `${ordinal(g.house)} house` : null,
+      DIGNITY_WORDS[g.dignity] ?? null, g.karaka?.name].filter(Boolean).join(' · '));
+  // what eases and what strains a period, and the Matrix cards running in it
+  const facts = (m, cardRow) => h('dl', { class: 'kv jr-facts' },
+    m.eases ? [h('dt', { class: 'ease' }, 'eases'), h('dd', {}, m.list.filter((x) => x.tone === 'ease').map((x) => x.text).join(' · '))] : null,
+    m.strains ? [h('dt', { class: 'strain' }, 'strains'), h('dd', {}, m.list.filter((x) => x.tone === 'strain').map((x) => x.text).join(' · '))] : null,
+    cardRow);
+  const cards = (a) => a.map((x, i) => [i ? ' · ' : '', x.main && a.length > 1 ? h('strong', {}, `${x.value} ${x.name}`) : `${x.value} ${x.name}`]);
+  const mainCard = (a) => { const x = a.find((y) => y.main) ?? a[0]; return x ? `${x.value} ${x.name}` : ''; };
+  const tally = (m) => h('span', { class: 'jr-tally', title: `${m.eases} ease · ${m.strains} strain` },
+    m.eases ? h('span', { class: 'ease' }, `+${m.eases}`) : null, m.strains ? h('span', { class: 'strain' }, `−${m.strains}`) : null);
+  const firstLine = (t) => (t ?? '').trim().split('\n')[0];
+  const phone = matchMedia('(max-width: 760px)').matches;
+
+  // a note box: grows with its text, saves a moment after typing stops and on leaving it.
+  // A save also writes the note into the journal held in memory, because switching
+  // mahadasha redraws from it: without that, a note written since the tab opened comes
+  // back looking empty, and typing there again overwrites it.
+  const pending = new Set();   // boxes with typing not yet saved
+  const flushAll = () => { for (const f of [...pending]) f(); };
+  const noteBox = (period, placeholder, onSaved) => {
+    const key = period.key, text = period.note ?? '';
+    const rowsFor = (t) => Math.min(14, Math.max(1, t.split('\n').length + Math.floor(t.length / 90)));
+    const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(text)), placeholder }, text);
+    const status = h('span', { class: 'jr-saved' });
+    let saved = text, timer = null;
+    const save = async () => {
+      clearTimeout(timer);
+      pending.delete(save);
+      const value = ta.value;
+      if (value === saved) return;
+      try {
+        // keepalive: the save completes even if the page is closed straight after
+        await api(`/api/profiles/${p.slug}/journal/note`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, text: value }) });
+        saved = value;
+        period.note = value;
+        onSaved?.(value);
+        status.textContent = 'saved';
+        setTimeout(() => { if (status.textContent === 'saved') status.textContent = ''; }, 1600);
+      } catch (e) { status.textContent = `not saved: ${e.message}`; }
+    };
+    ta.addEventListener('input', () => { ta.rows = rowsFor(ta.value); clearTimeout(timer); timer = setTimeout(save, 900); pending.add(save); });
+    ta.addEventListener('blur', save);
+    return h('div', { class: 'jr-notebox' }, ta, status);
+  };
+  // leaving the app or the page saves what is still waiting (one listener, replaced each time the tab draws)
+  if (journalFlush) document.removeEventListener('visibilitychange', journalFlush);
+  journalFlush = () => { if (document.hidden) flushAll(); };
+  document.addEventListener('visibilitychange', journalFlush);
+  // a folding row whose body is built the first time it opens
+  const fold = (cls, key, isNow, summary, body) => {
+    const d = h('details', { class: cls, ...(opened.has(key) || (firstVisit && isNow) ? { open: '' } : {}) }, summary);
+    let filled = false;
+    const fill = () => { if (!filled && d.open) { d.append(body()); filled = true; } };
+    d.addEventListener('toggle', () => { fill(); remember(key, d.open); });
+    fill();
+    return d;
+  };
+
+  const pdRow = (pd) => h('div', { class: 'jr-pd' + (pd.now ? ' now' : '') },
+    h('span', { class: 'jr-who' }, glyph(pd.lord), h('span', {}, pd.lord), pd.now ? h('span', { class: 'jr-now' }, 'now') : null),
+    h('span', { class: 'jr-age' }, pd.ageStart),
+    h('span', { class: 'jr-when' }, `${day(pd.start)} · ${spanText(pd.span)}`),
+    h('span', { class: 'jr-card' }, cards(pd.arcana)),
+    noteBox(pd, 'what happened in these weeks…'));
+  const adRow = (ad) => {
+    const snip = h('span', { class: 'jr-snip' }, firstLine(ad.note));
+    const noted = ad.pratyantardashas.filter((x) => x.note).length;
+    return fold('jr-ad' + (ad.now ? ' now' : ''), ad.key, ad.now,
+      h('summary', {},
+        h('span', { class: 'jr-who' }, glyph(ad.lord), h('strong', {}, ad.lord), ad.now ? h('span', { class: 'jr-now' }, 'now') : null),
+        h('span', { class: 'jr-age' }, ad.ageStart),
+        h('span', { class: 'jr-when' }, `${day(ad.start)} · ${spanText(ad.span)}`),
+        h('span', { class: 'jr-card' }, mainCard(ad.arcana)),
+        tally(ad.markers),
+        snip),
+      () => h('div', { class: 'jr-adbody' },
+        geoLine(ad.geometry),
+        facts(ad.markers, [h('dt', {}, 'cards'), h('dd', {}, cards(ad.arcana))]),
+        noteBox(ad, 'what happened, what you were thinking…', (v) => { snip.textContent = firstLine(v); }),
+        fold('jr-pds', `${ad.key}#pds`, ad.now,
+          h('summary', {}, `${ad.pratyantardashas.length} sub-periods${noted ? ` · ${noted} with notes` : ''}`),
+          () => h('div', { class: 'jr-pdlist' }, ad.pratyantardashas.map(pdRow)))));
+  };
+  const mdCard = (md) => h('div', { class: 'card jr-mdcard' + (md.now ? ' now' : '') },
+    h('div', { class: 'jr-mdhead' },
+      glyph(md.lord, 'jr-bigglyph'),
+      h('div', {},
+        h('div', { class: 'jr-mdtitle' }, `${md.lord} mahadasha`, md.now ? h('span', { class: 'jr-now' }, 'now') : null),
+        h('div', { class: 'jr-mdmeta' }, `${day(md.start)} – ${day(md.end)} · ages ${md.ageStart}–${md.ageEnd} · ${spanText(md.span)} · (${ordinal(md.sequence)}) ${md.tara}`)),
+      tally(md.markers)),
+    geoLine(md.geometry),
+    facts(md.markers, [h('dt', {}, 'opens with'), h('dd', {}, md.opensWith ? `${md.opensWith.value} ${md.opensWith.name}` : 'past the Matrix ring (80)')]),
+    noteBox(md, 'what this mahadasha has been about…'),
+    h('h3', { class: 'jr-subhead' }, `${md.lord}’s sub-periods`),
+    h('div', { class: 'jr-ads' }, md.antardashas.map(adRow)));
+
+  api(`/api/profiles/${p.slug}/journal`).then((j) => {
+    if (!holder.isConnected) return;
+    let pick = store.get(pickKey, null);
+    if (!j.periods.some((md) => md.key === pick)) pick = (j.periods.find((md) => md.now) ?? j.periods[0]).key;
+    const view = h('div');
+    const strip = h('div', { class: 'subtabs jr-tabs' });
+    const show = (key) => {
+      flushAll();   // anything still waiting to save goes first
+      pick = key;
+      store.set(pickKey, key);
+      [...strip.children].forEach((b) => b.classList.toggle('on', b.dataset.md === key));
+      view.replaceChildren(mdCard(j.periods.find((md) => md.key === key)));
+    };
+    strip.append(...j.periods.map((md) => h('button', { 'data-md': md.key, onclick: () => show(md.key) },
+      glyph(md.lord), ` ${md.lord} `, h('span', { class: 'jr-tabage' }, `${md.ageStart}–${md.ageEnd}`), md.now ? ' ●' : '')));
+    strip.addEventListener('scroll', () => edgeFade(strip), { passive: true });
+    const save = h('button', {
+      class: 'btn sm', onclick: async () => {
+        try { downloadText(await (await fetch(`/api/profiles/${p.slug}/journal.md`)).text(), `${p.slug}-journal.md`); toast('Saved to Downloads'); }
+        catch (e) { toast('Save failed: ' + e.message); }
+      },
+    }, 'Save .md');
+    const rule = phone
+      ? h('details', { class: 'legend-fold jr-rule' }, h('summary', {}, 'How this is read'), h('p', { class: 'legend' }, j.rule))
+      : h('p', { class: 'legend' }, j.rule);
+    holder.replaceChildren(...[   // the DOM's own replaceChildren would print a null as text
+      h('div', { class: 'card-toolbar jr-toolbar', style: 'margin:0 0 4px' }, h('h3', { style: 'margin:0' }, 'Dasha journal'), save),
+      j.timeUnknown ? h('p', { class: 'warnnote' }, 'No birth time: the houses and the lordships are left out.') : null,
+      strip, view, rule].filter(Boolean));
+    show(pick);
+    edgeFade(strip);
+    strip.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }).catch((e) => holder.replaceChildren(h('p', { class: 'warnnote' }, e.message)));
+}
+
 // ————— EXPORT —————
 function tabExport(pane, p) {
   const base = location.origin;
@@ -2179,6 +2339,7 @@ function tabExport(pane, p) {
       ['synastry.md', 'Synastry', 'cd-syn'],
     ]],
     ['Human Design and Matrix', [['human-design.md', 'Human Design'], ['matrix.md', 'Matrix of Destiny']]],
+    ['Journal', [['journal.md', 'Dasha journal, with your notes']]],
     ['Compatibility', [['compatibility.md', 'Ashtakoota, Mangal dosha, and each in the other’s chart', 'cd-match']]],
   ];
 

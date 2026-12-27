@@ -847,6 +847,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
       TR.solarReturnMd(tropicalReturn(cast, 2026), { name: 'QA Șțăîâ Name' }, 'America/New_York'),
       TR.synastryMd(synastry(cast, other), 'QA Șțăîâ Name', 'Other'),
       (await import('../lib/md/compat.mjs')).compatMd((await import('../lib/atlas/compat.mjs')).compatibility(cast, other, 'QA Șțăîâ Name', 'Other'), 'QA Șțăîâ Name', 'Other'),
+      (await import('../lib/md/journal.mjs')).journalMd((await import('../lib/atlas/journal.mjs')).journalOf(cast, { Jupiter: { text: 'notă Șțăîâ — “quoted” ’' } }), { name: 'QA Șțăîâ Name' }),
     ].join('\n').split('\n'));
   }
   ok(lines.length > 300 && !garbled(lines.map((l) => pdfText(l.replace(/\*\*/g, '')))), `pdf: all ${lines.length} lines of every export print cleanly`);
@@ -1438,6 +1439,52 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   }
 }
 
+// ————— 6l · the dasha journal —————
+{
+  const { journalOf, spanOf, isNoteKey } = await import('../lib/atlas/journal.mjs');
+  const { journalMd } = await import('../lib/md/journal.mjs');
+  const c = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
+  const notes = { 'Mercury/Moon': { text: 'new keys\nand a new door', at: '2026-01-01' }, 'Mercury/Moon/Saturn': { text: 'a pd note', at: '2026-01-01' } };
+  const j = journalOf(c, notes, Date.parse('2026-12-01T12:00:00Z'));
+  const P = j.periods;
+  ok(P.length === 9 && P[0].start === c.meta.utc && P[0].fromBirth && P[0].ageStart === 0, 'journal: nine mahadashas, the first from birth');
+  const joined = (xs) => xs.every((x, i) => i === 0 || xs[i - 1].end === x.start);
+  ok(joined(P) && P.every((md) => joined(md.antardashas) && md.antardashas.at(-1).end === md.end && md.antardashas.every((ad) => joined(ad.pratyantardashas) && ad.pratyantardashas.at(-1).end === ad.end)),
+    'journal: every level runs end to end with no gaps, sub-periods closing their period');
+  ok(P.slice(1).every((md) => md.antardashas.length === 9 && md.antardashas.every((ad) => ad.pratyantardashas.length === 9)), 'journal: nine sub-periods under each, nine under those');
+  const keys = P.flatMap((md) => [md.key, ...md.antardashas.flatMap((ad) => [ad.key, ...ad.pratyantardashas.map((pd) => pd.key)])]);
+  ok(new Set(keys).size === keys.length && keys.every(isNoteKey) && !isNoteKey('Jupiter/Pluto') && !isNoteKey('a/b/c/d'), `journal: ${keys.length} period keys, all distinct and valid`);
+  ok(P.map((md) => md.tara).join() === 'Janma,Sampat,Vipat,Kshema,Pratyari,Sadhana,Naidhana,Mitra,Parama Mitra' && P.map((md) => md.sequence).join() === '7,8,9,1,2,3,4,5,6',
+    'journal: each mahadasha carries its tara from the birth dasha and its place in the Vimshottari order');
+  const mer = P[2], moon = mer.antardashas.find((a) => a.lord === 'Moon'), mk = (x) => x.markers.list.map((m) => `${m.tone === 'ease' ? '+' : '-'}${m.text}`);
+  const running = [...P, ...P.flatMap((md) => md.antardashas), ...P.flatMap((md) => md.antardashas.flatMap((ad) => ad.pratyantardashas))].filter((x) => x.now).map((x) => x.key);
+  ok(running.join() === 'Mercury,Mercury/Moon,Mercury/Moon/Saturn', `journal: one running period on each level (${running.join(', ')})`);
+  // combust comes as an object with its own flag: near the Sun is not yet combust (Mercury 18° away in one chart, 13.6° in the other)
+  const other = journalOf(castAll({ date: '1954-11-30', time: '06:05', lat: 4.6097, lon: -74.0817, tz: 'America/Bogota' }));
+  const burnt = (x) => x.periods.filter((md) => mk(md).includes('-combust')).map((md) => md.lord).join();
+  ok(burnt(j) === '' && burnt(other) === 'Mercury', `journal: combustion read from the engine’s flag (none in one chart, ${burnt(other)} in the other)`);
+  ok(!mk(P[8]).some((t) => t.includes('in the')) && mk(P[3]).includes('+in the 11th') && ['+own sign', '+in the 5th', '+rules the 5th', '-rules the 6th', '-3 bindus', '+Sampat tara'].every((t) => mk(P[1]).includes(t)),
+    'journal: Rahu in the 5th is neither eased nor strained and Ketu in the 11th is eased (nodes ease in the 3rd, 6th, 11th), Saturn in its own sign rules the 5th and the 6th');
+  ok(P[4].geometry.karaka?.code === 'AK' && P[6].geometry.karaka?.code === 'AmK' && mer.opensWith?.value === 9, 'journal: karaka roles in the geometry, and each mahadasha opens on its Matrix card');
+  const cards = (ad) => ad.arcana.map((a) => a.value + (a.main ? '*' : '')).join(' & '), jupSun = P[0].antardashas.find((a) => a.lord === 'Sun');
+  ok(cards(moon) === '8 & 17*' && cards(jupSun) === '15*' && moon.note.startsWith('new keys'),
+    `journal: the arcana overlapping a sub-period, the largest marked (${cards(moon)}), slivers under 15 days dropped (${cards(jupSun)})`);
+  const span = (a, b) => Object.values(spanOf(`${a}T00:00:00Z`, `${b}T00:00:00Z`)).join('/');
+  const short = [span('2023-01-31', '2023-03-01'), span('2058-08-31', '2059-03-01'), span('2024-01-30', '2024-03-01')].join(' ');
+  ok(span('2019-02-22', '2021-07-21') === '2/4/29' && short === '0/1/1 0/6/1 0/1/1', `journal: spans read on the calendar, 2y 4m 29d, and never a day below zero after a short February (${short})`);
+  const md = journalMd(j, { name: 'QA' });
+  ok(md.startsWith('# Dasha journal — QA') && md.includes('## 3. Mercury · 2019-02-22 – 2036-02-23 · (9th) Vipat · running now') && md.includes('new keys / and a new door')
+    && md.includes('**Moon / Mercury** · ') === false && md.includes('**Moon / Saturn**') && md.includes('a pd note'),
+    'journal.md: mahadashas, the sub-period table with its notes, and the sub-sub-period notes');
+  const noon = journalOf(castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.006, tz: 'America/New_York' }));
+  ok(noon.timeUnknown && noon.periods.every((x) => x.geometry.house === null && !x.geometry.rules.length) && journalMd(noon, { name: 'QA' }).includes('No birth time'),
+    'journal: with no birth time the houses and lordships stay out, and the export says so');
+  // the sample person's notes sit on periods their chart has, or the first open would show nothing
+  const sample = JSON.parse(readFileSync(join(ROOT_DIR, 'data/profiles/river-okafor.json'), 'utf8'));
+  const placed = Object.keys(sample.dashaNotes ?? {});
+  ok(placed.length === 3 && placed.every((k) => keys.includes(k)), `journal: the sample's notes are on periods of their chart (${placed.join(', ')})`);
+}
+
 // ————— 7 · API end-to-end on a throwaway port —————
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TEST_PORT = Number(process.env.CHARTDESK_TEST_PORT ?? 4799);
@@ -1627,6 +1674,24 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.roles.groom === null && /Tag Test QA has no gender set/.test(r.body.roles.why), 'api: with one gender missing, both readings again');
       r = await j('/api/profiles/gender-test-qa', { method: 'DELETE' });
       ok(r.status === 200, 'api: cleanup delete (gender)');
+      // the dasha journal: one note at a time, kept through other edits, removed when emptied
+      const note = (body) => j('/api/profiles/tag-test-qa/journal/note', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      r = await note({ key: 'Mercury/Moon', text: 'QA note' });
+      ok(r.status === 200 && r.body.text === 'QA note' && r.body.at, 'api: a journal note saves on its own');
+      r = await patch('tag-test-qa', { gender: 'male' });
+      ok(r.status === 200 && r.body.dashaNotes?.['Mercury/Moon']?.text === 'QA note', 'api: a profile edit keeps the journal notes');
+      r = await j('/api/profiles/tag-test-qa/journal');
+      ok(r.status === 200 && r.body.periods.length === 9 && r.body.periods.some((md) => md.antardashas.some((ad) => ad.key === 'Mercury/Moon' && ad.note === 'QA note')), 'api: the journal carries the note on its period');
+      r = await j('/api/profiles/tag-test-qa/journal.md');
+      ok(r.status === 200 && r.body.includes('QA note'), 'api: journal.md carries it too');
+      r = await note({ key: 'Jupiter/Pluto', text: 'x' });
+      ok(r.status === 400, 'api: a note on a period that does not exist is a 400');
+      r = await note({ key: 'Mercury/Moon', text: '  ' });
+      ok(r.status === 200 && r.body.text === '', 'api: an emptied note is removed');
+      r = await j('/api/profiles/tag-test-qa');
+      ok(r.status === 200 && r.body.dashaNotes === undefined, 'api: with no notes left, the profile carries none');
+      r = await j('/api/profiles/tag-test-qa/journal/note');
+      ok(r.status === 405, 'api: a journal note is written with POST');
       r = await j('/api/profiles/tag-test-qa/tropical');
       ok(r.status === 200 && r.body.zodiac === 'tropical' && r.body.bodies.length === 12 && r.body.ascendant, 'api: tropical view');
       for (const svg of ['wheel.svg', 'hd.svg', 'matrix.svg']) {

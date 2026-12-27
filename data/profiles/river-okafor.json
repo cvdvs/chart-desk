@@ -15,6 +15,11 @@
   },
   "avatar": { "color": "#6944ff", "glyph": null, "shape": "circle", "ink": "#ffffff" },
   "notes": "Fictional sample profile — safe to delete.",
+  "dashaNotes": {
+    "Mercury": { "text": "Opened the bike repair shop. More talking to people than fixing bikes, and I like it more than I expected." },
+    "Mercury/Venus": { "text": "Joined the Thursday choir. Met half the neighborhood there, then painted the shop door yellow." },
+    "Mercury/Moon/Rahu": { "text": "Slept badly, moved the workbench three times, adopted the cat from the yard." }
+  },
   "created": "2026-01-01T00:00:00.000Z",
   "updated": "2026-01-01T00:00:00.000Z"
 }

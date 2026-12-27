@@ -21,7 +21,7 @@ import { castAll, vargaView } from './lib/cast.mjs';
 import {
   listProfiles, getProfile, saveProfile, deleteProfile, slugify,
   categories, saveCategories, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
-  normTags,
+  normTags, saveDashaNote,
 } from './lib/profiles.mjs';
 import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd, tropicalMd } from './lib/md/format.mjs';
 import {
@@ -41,6 +41,8 @@ import { transitsMd, yearMd } from './lib/md/timing.mjs';
 import { compatibility } from './lib/atlas/compat.mjs';
 import { compatMd } from './lib/md/compat.mjs';
 import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
+import { journalOf } from './lib/atlas/journal.mjs';
+import { journalMd } from './lib/md/journal.mjs';
 import { aspects, aspectInputsOf, SIGNS } from './lib/engine/jyotish.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -667,6 +669,13 @@ const server = createServer(async (req, res) => {
         if (req.method === 'DELETE') { deleteProfile(slug); return send(res, 200, { deleted: slug }); }
       }
 
+      // the dasha journal: one note per period, written on its own so two devices never overwrite each other's notes
+      if (view === 'journal/note') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text }' });
+        const { key, text } = await readBody(req);
+        return send(res, 200, saveDashaNote(slug, key, text));
+      }
+
       const cast = cachedCast(profile.birth, { fresh: q.get('fresh') === '1' });
       if (paramView(res, view, cast, q, profile)) return;
       if (SVG_VIEWS[view]) return send(res, 200, SVG_VIEWS[view](cast, q), 'image/svg+xml');
@@ -677,6 +686,10 @@ const server = createServer(async (req, res) => {
         return send(res, 200, vc);
       }
       if (view === 'tropical') return send(res, 200, cast.tropical);
+      if (view === 'journal' || view === 'journal.md') {
+        const jr = journalOf(cast, profile.dashaNotes ?? {});
+        return view === 'journal.md' ? sendMd(res, journalMd(jr, profile)) : send(res, 200, jr);
+      }
       if (view === 'vedic.md') return sendMd(res, vedicMd(cast, profile, { vargas: q.get('vargas')?.split(',').filter(Boolean) ?? null }));
       if (MD_VIEWS[view]) return sendMd(res, MD_VIEWS[view](cast, profile));
       if (JSON_VIEWS[view]) return send(res, 200, JSON_VIEWS[view](cast));

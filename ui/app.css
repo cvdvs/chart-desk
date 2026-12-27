@@ -612,6 +612,106 @@ td.hard { color: var(--warn); }
 .legend-fold { margin: 10px 0 0; }
 .legend-fold > summary { font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em; color: var(--ink-3); cursor: pointer; }
 .legend-fold .legend { margin-top: 6px; }
+
+/* the dasha journal: a row of the nine mahadashas, one big card for the chosen one,
+   its antardashas as single folding lines, each opening to its details and sub-periods */
+.jr-tabs { margin: 0 0 14px; }
+.jr-tabs button { white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
+.jr-tabage { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+.jr-tabs button.on .jr-tabage { color: inherit; opacity: .75; }
+.jr-glyph { font-size: 15px; line-height: 1; }
+.jr-mdcard { padding: 18px 20px 8px; }
+.jr-mdhead { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; }
+.jr-mdhead .jr-tally { margin-left: auto; font-size: 13px; }
+.jr-bigglyph { font-size: 38px; line-height: 1; }
+.jr-mdtitle { font-size: 21px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.jr-mdmeta { font-family: var(--mono); font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+.jr-geo { font-size: 13.5px; margin: 2px 0 6px; }
+.jr-geo .sky-sym { font-size: 15px; }
+.jr-facts { margin: 6px 0 8px; }
+.jr-facts dt.ease { color: var(--good); }
+.jr-facts dt.strain { color: var(--warn); }
+.jr-now {
+  font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
+  color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 6px;
+}
+.jr-mdcard .jr-subhead { margin: 24px 0 8px; }
+.jr-ads { border-top: 1px solid var(--line); margin: 0 -20px; }
+.jr-ad { border-bottom: 1px solid var(--line); }
+.jr-ad:last-child { border-bottom: 0; }
+.jr-ad > summary {
+  list-style: none; cursor: pointer; display: grid; align-items: center; gap: 4px 14px; padding: 10px 20px;
+  grid-template-columns: 12px minmax(110px, 150px) 38px minmax(170px, 200px) minmax(120px, 170px) 48px minmax(0, 1fr);
+}
+.jr-ad > summary::-webkit-details-marker, .jr-pds > summary::-webkit-details-marker { display: none; }
+.jr-ad > summary::before { content: '▸'; color: var(--ink-3); font-size: 10px; }
+.jr-ad[open] > summary::before { content: '▾'; }
+.jr-ad > summary:hover { background: var(--chip); }
+.jr-ad[open] { background: var(--bg); }
+.jr-ad.now > summary .jr-who strong { color: var(--accent); }
+.jr-who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.jr-age { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.jr-when { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.jr-card { font-size: 12.5px; color: var(--ink-2); }
+.jr-tally { font-family: var(--mono); font-size: 11.5px; display: inline-flex; gap: 7px; white-space: nowrap; }
+.jr-tally .ease { color: var(--good); }
+.jr-tally .strain { color: var(--warn); }
+.jr-snip { font-size: 12.5px; color: var(--ink-3); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jr-adbody { padding: 0 20px 16px 46px; }
+.jr-notebox { position: relative; margin: 8px 0 0; }
+.jr-note {
+  display: block; width: 100%; box-sizing: border-box; resize: vertical; field-sizing: content; min-height: 34px;
+  font: inherit; font-size: 13.5px; line-height: 1.45; padding: 7px 10px; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+}
+.jr-note::placeholder { color: var(--ink-3); }
+.jr-note:focus { outline: none; border-color: var(--accent); }
+.jr-saved { position: absolute; right: 9px; bottom: 7px; font-family: var(--mono); font-size: 10px; color: var(--good); pointer-events: none; }
+.jr-pds { margin: 12px 0 0; }
+.jr-pds > summary { list-style: none; cursor: pointer; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.jr-pds > summary::before { content: '▸ '; }
+.jr-pds[open] > summary::before { content: '▾ '; }
+.jr-pdlist { margin: 8px 0 0; border-left: 2px solid var(--line); }
+.jr-pd {
+  display: grid; grid-template-columns: minmax(96px, 130px) 38px minmax(170px, 200px) minmax(0, 1fr);
+  gap: 2px 14px; align-items: center; padding: 8px 0 8px 14px; font-size: 13px;
+}
+.jr-pd + .jr-pd { border-top: 1px dashed var(--line); }
+.jr-pd.now { box-shadow: inset 2px 0 0 var(--accent); margin-left: -2px; }
+.jr-pd .jr-notebox { grid-column: 1 / -1; margin-top: 4px; }
+.jr-pd .jr-note { font-size: 13px; min-height: 30px; padding: 5px 9px; }
+
+/* (its own media block after the base rules, so it wins at equal specificity) */
+@media (max-width: 760px) {
+  /* the journal on a phone: a sub-period line wraps to who and tally, then age and dates,
+     then the main card, then the start of the note */
+  .jr-mdcard { padding: 14px 14px 6px; }
+  .jr-bigglyph { font-size: 30px; }
+  .jr-mdtitle { font-size: 18px; }
+  .jr-mdhead .jr-tally { align-self: flex-start; }
+  .jr-ads { margin: 0 -14px; }
+  .jr-ad > summary {
+    padding: 10px 14px; gap: 3px 10px;
+    grid-template-columns: 12px 34px minmax(0, 1fr) auto;
+    grid-template-areas: "c w w t" ". a d d" ". k k k" ". s s s";
+  }
+  .jr-ad > summary::before { grid-area: c; }
+  .jr-ad > summary .jr-who { grid-area: w; }
+  .jr-ad > summary .jr-age { grid-area: a; }
+  .jr-ad > summary .jr-when { grid-area: d; }
+  .jr-ad > summary .jr-card { grid-area: k; }
+  .jr-ad > summary .jr-tally { grid-area: t; }
+  .jr-ad > summary .jr-snip { grid-area: s; }
+  .jr-ad > summary .jr-snip:empty { display: none; }
+  .jr-adbody { padding: 0 14px 14px 36px; }
+  .jr-pd { grid-template-columns: minmax(0, 1fr) auto; padding-left: 10px; }
+  .jr-pd .jr-age { grid-column: 2; grid-row: 1; }
+  .jr-pd .jr-when, .jr-pd .jr-card { grid-column: 1 / -1; }
+  .jr-note, .jr-pd .jr-note { font-size: 16px; min-height: 44px; }   /* under 16px iOS zooms the page on focus */
+  .jr-tabs button, .jr-toolbar .btn { min-height: 44px; }
+  .jr-pds > summary, .jr-rule > summary { padding: 15px 0; }
+}
+
 /* the person form: tags in use as toggles, a box for a new one */
 .tag-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tag-pick input { flex: 1 1 110px; min-width: 100px; width: auto; }
