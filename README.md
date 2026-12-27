@@ -122,6 +122,8 @@ npm start
 Then open <http://127.0.0.1:4700>. Two fictional sample profiles are included so
 there is something to look at; delete them and add your own.
 
+What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 Run the tests (engine fixtures vs. astronomy-engine and published references, plus
 the HTTP API end-to-end):
 

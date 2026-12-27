@@ -38,7 +38,8 @@ GET    /api/sky                            the sky RIGHT NOW, both zodiacs. vedi
                                            (retroSince/directOn, or nextRetro). "What's
                                            transiting now / when does X change sign" → here.
                                            ?at=<ISO date-time> reads any other moment,
-                                           1800–2399 (a bad or out-of-range at= is a 400).
+                                           1800–2399, e.g. 2026-12-27T10:00Z (a day that
+                                           does not exist, or an out-of-range at=, is a 400).
 
 The app's Sky page (#/sky) is a planetarium over the same engine: stars, the 88
 constellations with a figure over each, the Milky Way, the planets and nodes, both
@@ -146,8 +147,12 @@ GET /api/profiles/:slug/compatibility/on?with=<slug>&date=YYYY-MM-DD
                                            each one's own; `eclipses` within six weeks and `stations`
                                            within two, each with both people's houses; `sky`, the
                                            nine grahas with both people's houses. Lines use first
-                                           names, `fullName` keeps the whole one. 400 on a bad date
-                                           (1800–2399) or with no `with`, 404 on an unknown slug.
+                                           names, `fullName` keeps the whole one. Before someone's
+                                           birth they are `notYetBorn` and only the other one is
+                                           read; past the 120 years of the dashas `chain` is null.
+                                           400 on a bad date (1800–2399) or with no `with`, 404 on
+                                           an unknown slug. For a saved person the day is read as
+                                           `date=` or `on=`, here and in transits.
 GET /api/profiles/:slug/compatibility/on.md?with=<slug>&date=YYYY-MM-DD   the same, as Markdown
 
 ## The dasha journal
@@ -164,13 +169,21 @@ GET /api/profiles/:slug/journal            the nine mahadashas from birth, each 
                                            from classical factors only: dignity, vargottama,
                                            combustion, house, the houses the lord rules,
                                            ashtakavarga bindus, the mahadasha's tara, a sub-lord's
-                                           place from the main lord. Texture, not a verdict.
+                                           place from the main lord. Texture, not a verdict. `loose`:
+                                           notes whose period is not on this chart any more, since
+                                           the birth details changed. With no birth time every date
+                                           is counted from noon and can be off by years.
 GET /api/profiles/:slug/journal.md         the same, as Markdown (sub-sub-periods only where noted)
-POST /api/profiles/:slug/journal/note      { key, text } writes one note. key = one to three lords
-                                           joined by "/": Jupiter, Jupiter/Saturn,
-                                           Jupiter/Saturn/Mercury. Empty text removes the note. Each
-                                           is written on its own, so two devices never overwrite
-                                           each other's. They live in the profile as `dashaNotes`.
+POST /api/profiles/:slug/journal/note      { key, text, base } writes one note. key = one to three
+                                           lords joined by "/": Jupiter, Jupiter/Saturn,
+                                           Jupiter/Saturn/Mercury. text = a string, up to 200,000
+                                           characters; "" removes the note. base = the `noteAt` you
+                                           read (null for none): when the note was changed since and
+                                           your text would drop words of it, nothing is written and
+                                           the answer is a 409 with the `current` one. Send base
+                                           always; without it the note is replaced. They live in the
+                                           profile as `dashaNotes`: { key: { text, at, from } }. A
+                                           PATCH of the profile with some of them leaves the others.
 
 ## Tropical — the solar return and synastry
 
