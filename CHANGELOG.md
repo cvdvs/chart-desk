@@ -21,9 +21,10 @@ which lord counts for Scorpio and Aquarius when one of the two is at home (p. 44
 Dasha dates before, look them up again.
 
 Smaller things: the days you look up run from 1800 to 2399 (a birth can be earlier), small gray
-text is easier to read in both themes, a selection dragged out of a dialog no longer closes it, on
-a phone a form's message no longer hides behind its buttons, the short message at the bottom no
-longer blocks a button under it, and the PDF export says so when its font lacks some of the
-letters.
+text is easier to read in both themes, and the PDF export says so when its font lacks some of the
+letters. Editing someone saves only the details you changed, and neither a press beside the form
+nor a selection dragged out of it throws away what you typed. On a phone a form's message no
+longer hides behind its buttons, and the short message at the bottom no longer blocks a button
+under it.
 
 Your people and their files need no conversion.

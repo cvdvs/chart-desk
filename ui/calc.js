@@ -211,7 +211,7 @@ export async function mountCalc(main, deps) {
       if (p && !onlyStarred(p)) { phraseModal({ existing: p }); return; }
       busy = true; show(!p);
       try {
-        if (p) await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited)}`, { method: 'DELETE' });
+        if (p) await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited ?? '')}`, { method: 'DELETE' });
         const kept = p ? null : await api('/api/gematria/phrases', { method: 'POST', headers: JSON_H, body: JSON.stringify({ text, source, folder: STARRED }) });
         S.saved = p ? S.saved.filter((x) => x.id !== p.id) : [kept, ...S.saved];
         reindex();
@@ -1189,7 +1189,7 @@ export async function mountCalc(main, deps) {
       } catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }   // it was deleted in another window, say
     }
     async function remove(p) {
-      try { await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited)}`, { method: 'DELETE' }); toast('Moved to the trash'); await reload(); draw(); }
+      try { await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited ?? '')}`, { method: 'DELETE' }); toast('Moved to the trash'); await reload(); draw(); }
       catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }
     }
     // a small in-page dialog: the Mac app's window has no prompt()
@@ -1306,7 +1306,7 @@ export async function mountCalc(main, deps) {
       }
       fill(body, filters, cardPicker(), grid, more,
         h('div', { class: 'calc-saved-foot' },
-          S.saved.length ? [exportLabel, ['md', 'csv', 'json'].map((ext) => h('button', { class: 'btn sm', onclick: () => exportAs(ext, listed) }, `.${ext}`))] : null,
+          S.saved.length ? [exportLabel, ['md', 'csv', 'json'].map((ext) => h('button', { class: 'btn sm', onclick: async () => { await reload().catch(() => {}); drawCards(); exportAs(ext, listed); } }, `.${ext}`))] : null,   // with what was saved elsewhere meanwhile
           h('span', { class: 'calc-tools-gap' }),
           h('button', { class: 'btn sm', title: 'A .json file exported here', onclick: () => fileIn.click() }, 'Import…'), fileIn,
           h('button', { class: 'btn sm', onclick: trashModal }, 'Trash')));

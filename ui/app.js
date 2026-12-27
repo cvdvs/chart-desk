@@ -628,7 +628,7 @@ async function reorderProfile(slug, catKey, beforeSlug) {
       if (!needsCat && p.order === i * 10) return null;
       return api(`/api/profiles/${p.slug}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: p.name, order: i * 10, ...(p.slug === slug ? { category: catKey } : {}) }),
+        body: JSON.stringify({ order: i * 10, ...(p.slug === slug ? { category: catKey } : {}) }),
       });
     }).filter(Boolean));
     await loadProfiles();
@@ -2341,7 +2341,7 @@ function sendNote(n) {
   if (n.after.at(-1) !== n.mark) keepNote(n, { after: [...n.after, n.mark] });
   const { key, text, mark, base, after, from, to, created, gaveUp } = n, body = JSON.stringify({ key, text, mark, base, after, from, to, created, gaveUp });
   n.sending = (async () => {
-    let done = false, moved = false;
+    let done = false, moved = false, again = false;
     n.problem = null;
     try {
       // keepalive: the save completes even if the page is closed straight after (browsers allow that up to 64 KB)
@@ -2367,6 +2367,9 @@ function sendNote(n) {
         n.chose.mark = n.mark;
         n.fill?.(n.text);
         sendSoon(n, 0);
+      } else if (r.status === 409 && a.current?.at === null && a.key.includes('@') && !boxes.get(n.id)?.isConnected) {
+        keepNote(n, { base: null });                                    // removed from “Notes without a period”, and no box here to ask in: these words go there
+        again = true;
       } else if (r.status === 409 && a.current) {                       // changed in another window
         n.clash = a.current;
         if (!boxes.get(n.id)?.isConnected) toast(`A note of ${S.profiles.find((p) => p.slug === n.slug)?.name ?? n.slug} was also changed in another window. Their Journal asks which one to keep.`, 6000);
@@ -2381,6 +2384,7 @@ function sendNote(n) {
     n.sending = null;
     n.show?.(done, moved);
     notesChanged();
+    if (again) await sendNote(n);
   })();
   return n.sending;
 }
@@ -2453,7 +2457,8 @@ function tabJournal(pane, p, at = null) {
   const btn = (label, onclick) => h('button', { class: 'btn sm', onclick }, label);
   const lords = (key) => key.split('@')[0].split('/').join(' / ');
   const noteBox = (period, placeholder, onText) => {
-    const id = `${p.slug}|${period.key}`;
+    const id = `${p.slug}|${period.key}`, here = savedHere.get(id);
+    if (Date.parse(here?.at) > (Date.parse(period.noteAt) || 0)) { period.note = here.text; period.noteAt = here.at; }   // taken up from a closed window since the journal was opened
     const rowsFor = (t) => Math.min(14, Math.max(1, t.split('\n').length + Math.floor(t.length / 90)));
     const start = unsaved.get(id)?.text ?? period.note;
     const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(start)), placeholder, 'data-key': period.key }, start);
@@ -2995,6 +3000,8 @@ function dateField(initial = '') {
 
 async function personModal(existing = null) {
   S.avatarOpts ??= await api('/api/avatar-options');
+  if (existing) existing = await api(`/api/profiles/${existing.slug}`).catch(() => existing);   // as it is now: this page may have been open for days
+  if (dialogs.childElementCount) return;   // a second press, while it was on its way
   const isNew = !existing;
   const st = {
     name: existing?.name ?? '', category: existing?.category ?? 'circle',
@@ -3147,8 +3154,24 @@ async function personModal(existing = null) {
 
   redrawPreview();
 
+  // what the form holds, in the pieces that belong together
+  const pieces = () => {
+    st.notes = notesInput.value; st.date = dateInput.value; st.time = timeInput.value;
+    return [
+      { name: st.name.trim() }, { gender: st.gender || null }, { category: st.category }, { tags: st.tags }, { avatar: st.avatar }, { notes: st.notes },
+      { birth: { date: st.date } },
+      { birth: { time: st.timeUnknown ? null : (st.time || null), timeUnknown: st.timeUnknown || !st.time } },
+      { birth: { lat: st.lat, lon: st.lon, tz: st.tz, place: st.place } },
+    ].map((x) => JSON.stringify(x));
+  };
+  const opened = pieces();
+  const changed = () => pieces().filter((x, i) => x !== opened[i]);
+
   const err = h('p', { class: 'warnnote', style: 'display:none' });
-  const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) close(); } },
+  const say = (text) => { err.textContent = text; err.style.display = ''; err.scrollIntoView({ block: 'nearest' }); };
+  // a press beside the form is easy to do by accident: with something typed it only says so
+  const leave = () => { if (changed().length || newTag.value.trim()) say('Not saved yet. Save it, or press Cancel to close without saving.'); else close(); };
+  const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) leave(); } },
     h('div', { class: 'modal' },
       h('h3', {}, isNew ? 'New person' : `Edit — ${existing.name}`),
       h('div', { class: 'row2' },
@@ -3183,22 +3206,13 @@ async function personModal(existing = null) {
           h('button', {
             class: 'btn primary', onclick: async () => {
               try {
-                st.notes = notesInput.value;
-                st.date = dateInput.value;
-                st.time = timeInput.value;
                 if (newTag.value.trim()) addTag();   // a tag typed but not yet added still counts
+                // only what was changed here: the rest may have been corrected on the phone since this form opened
+                const body = {};
+                for (const x of (isNew ? pieces() : changed()).map((s) => JSON.parse(s))) Object.assign(body, x, x.birth && { birth: { ...body.birth, ...x.birth } });
                 if (!st.name.trim()) throw new Error('Name is required.');
                 if (!st.date) throw new Error('Date of birth is required.');
                 if (st.lat === undefined || !st.tz) throw new Error('Pick the birth place from the list.');
-                const body = {
-                  name: st.name.trim(), gender: st.gender || null, category: st.category, tags: st.tags,
-                  birth: {
-                    date: st.date, time: st.timeUnknown ? null : (st.time || null),
-                    timeUnknown: st.timeUnknown || !st.time,
-                    lat: st.lat, lon: st.lon, tz: st.tz, place: st.place,
-                  },
-                  avatar: st.avatar, notes: st.notes,
-                };
                 const saved = isNew
                   ? await api('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
                   : await api(`/api/profiles/${existing.slug}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -3209,11 +3223,7 @@ async function personModal(existing = null) {
                 location.hash = `#/p/${saved.slug}/vedic`;
                 route();
                 toast(isNew ? 'Person added' : 'Saved');
-              } catch (ex) {
-                err.textContent = ex.message;
-                err.style.display = '';
-                err.scrollIntoView({ block: 'nearest' });
-              }
+              } catch (ex) { say(ex.message); }
             },
           }, isNew ? 'Add & cast' : 'Save'),
         ),
