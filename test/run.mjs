@@ -1738,6 +1738,8 @@ await new Promise((resolve) => {
       const machine = 'mymachine.tailnet', onPort = `${machine}.ts.net:${TEST_PORT}`;
       ok(await rawReq('/api/profiles', { Host: onPort }) === 403 && await rawReq('/api/health', { Host: onPort, 'Sec-Fetch-Site': 'same-origin' }) === 200,
         'security: a made-up tailnet name that comes straight to our own port is refused; over https it passes');
+      ok(await rawReq('/api/profiles', { 'Sec-Purpose': 'prefetch', 'Sec-Fetch-Site': 'none' }) === 403 && await rawReq('/api/profiles', { 'Sec-Purpose': 'prefetch;prerender', 'Sec-Fetch-Site': 'same-origin' }) === 200,
+        'security: an API link the browser fetches ahead of time is refused; our own page, got ready ahead of time, is served');
 
       // a text/plain POST is a CORS "simple request" — no preflight to refuse
       r = await j('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{"name":"x"}' });
@@ -1848,19 +1850,31 @@ await new Promise((resolve) => {
         r = await note({ key: 'Sun', text: now, base: '2020-01-01T00:00:00.000Z' });
         ok(r.status === 409 && read().dashaNotes.Sun.text === was, `api: ${JSON.stringify(was)} → ${JSON.stringify(now)} drops something, so an old base is refused`);
       }
-      // deleted elsewhere, and what a window that closed at once left behind
-      const t0 = Date.now(), was = (text, since) => note({ key: 'Rahu', text, base: null, since, check: true }).then((x) => x.body.saved);
-      const typed = (await note({ key: 'Rahu', text: 'typed and closed', base: null })).body.at;
-      const nowThere = [await was('typed and closed', t0), await was('never sent', t0)];
-      await note({ key: 'Rahu', text: 'typed and closed, and more', base: typed });
-      ok(await was('typed and closed', t0) && !(await was('typed and closed, never sent', t0)), 'api: words are saved, too, when more were added to them since');
-      ok((await note({ key: 'Rahu', text: 'typed', base: read().dashaNotes.Rahu.at, since: t0, check: true })).body.saved === false && (await note({ key: 'Rahu', text: '', base: read().dashaNotes.Rahu.at, since: t0, check: true })).body.saved === false && (await was('', t0)), 'api: a note cut shorter or emptied, and not saved, is not called saved');
-      await note({ key: 'Rahu', text: 'changed on the phone', base: read().dashaNotes.Rahu.at });
-      const later = [await was('typed and closed', t0), await was('typed and closed'), await was('typed and closed', Date.now() + 120_000), await was('never sent', t0)];
-      ok(nowThere.join() === 'true,false' && later.join() === 'true,false,false,false' && read().dashaNotes.Rahu.text === 'changed on the phone', `api: words that were saved once are known after they changed, words typed later are not, and asking writes nothing (${nowThere}; ${later})`);
-      await note({ key: 'Rahu', text: '', base: read().dashaNotes.Rahu.at });
-      r = await note({ key: 'Rahu', text: 'typed and closed, and more', base: typed });
-      ok(r.status === 409 && r.body.current.text === '' && r.body.current.at === null && !read().dashaNotes.Rahu && await was('typed and closed', t0) && await was('changed on the phone', t0), 'api: a note deleted elsewhere doesn’t come back by itself');
+      for (const [was, now, kept] of [['We met in May.', 'We met in Mallorca, on a Friday.', 1], ['We met in May.', 'We met in March, and got engaged in May.', 0], ['Moved.', 'Mother was relieved.', 1], ['Rain and cold.', 'Rain, wind and cold.', 0], ['Rain', 'Rainy days', 0], ['the end', 'Late: the end', 0]]) {
+        await note({ key: 'Sun', text: was });
+        const n = copies();
+        await note({ key: 'Sun', text: now, base: read().dashaNotes.Sun.at });
+        ok(copies() - n === kept, `api: ${JSON.stringify(was)} → ${JSON.stringify(now)} keeps ${kept ? 'a copy: a word was replaced' : 'none: words were only added'}`);
+      }
+      // each version has a mark: one that is sent again, or was left behind by a window that closed at once, is known
+      const run = `qa-${Date.now()}-`, m = (x) => run + x;
+      const written = (mark) => note({ mark, check: true }).then((x) => x.body.saved);
+      const typed = (await note({ key: 'Rahu', text: 'typed and closed', base: null, mark: m('w1-0'), after: [m('w1-0')] })).body.at;
+      ok(await written(m('w1-0')) && !(await written(m('w1-1'))) && !(await written()) && read().dashaNotes.Rahu.at === typed, 'api: a version is known by its mark once it was written, and one that never came is not');
+      const phone = (await note({ key: 'Rahu', text: 'typed and closed. Later, on the phone', base: typed })).body.at;
+      r = await note({ key: 'Rahu', text: 'typed and closed', base: null, mark: m('w1-0'), after: [m('w1-0')] });
+      ok(r.status === 200 && r.body.at === typed && r.body.now.at === phone && read().dashaNotes.Rahu.at === phone, 'api: sent again, it is not written twice, and the answer says what the note is now');
+      r = await note({ key: 'Rahu', text: 'typed', base: null, mark: m('w1-1'), after: [m('w1-0'), m('w1-1')] });
+      ok(r.status === 409 && r.body.current.at === phone && !(await written(m('w1-1'))), 'api: words that go on from a version whose answer got lost are refused when the note was changed after it');
+      const lost = (await note({ key: 'Rahu', text: 'Hello. A secret.', base: phone, mark: m('w2-0') })).body.at;
+      r = await note({ key: 'Rahu', text: 'Hello.', base: phone, mark: m('w2-2'), after: [m('w2-0'), m('w2-1'), m('w2-2')] });
+      ok(r.status === 200 && r.body.at > lost && read().dashaNotes.Rahu.text === 'Hello.', 'api: and are written when it was not');
+      await note({ key: 'Rahu', text: '', base: r.body.at });
+      r = await note({ key: 'Rahu', text: 'typed and closed', base: null, mark: m('w1-0') });
+      ok(r.status === 200 && r.body.now.text === '' && r.body.now.at === null && !read().dashaNotes.Rahu, 'api: a note deleted elsewhere doesn’t come back when it is sent again');
+      r = await note({ key: 'Rahu', text: 'typed and closed, and more', base: null, mark: m('w1-3'), after: [m('w1-0'), m('w1-3')] });
+      ok(r.status === 409 && r.body.current.text === '' && r.body.current.at === null && !read().dashaNotes.Rahu, 'api: nor with more words to it: the page asks');
+      ok((await note({ key: 'Rahu', text: 'x', mark: 7 })).status === 400 && (await note({ key: 'Rahu', text: 'x', after: ['y'.repeat(65)] })).status === 400 && !read().dashaNotes.Rahu, 'api: a mark that is not a short string is a 400');
       // a version given up for the other one goes into the history
       const venus = read().dashaNotes.Venus, kept = copies();
       r = await note({ key: 'Venus', text: venus.text, base: venus.at, gaveUp: 'my own version' });
@@ -2061,6 +2075,8 @@ await new Promise((resolve) => {
           }
         }
       }
+      const saves = join(ROOT_DIR, 'data/history/journal-saves.json'), others = JSON.parse(readFileSync(saves, 'utf8')).filter(([mark]) => !mark.startsWith('qa-'));
+      if (others.length) writeFileSync(saves, JSON.stringify(others)); else rmSync(saves);
     } catch (e) {
       ok(false, `api suite crashed: ${e.message}`);
     }

@@ -186,7 +186,9 @@ POST /api/profiles/:slug/journal/note      { key, text, base } writes one note. 
                                            two together, then send it with that `at`. Send base
                                            always; without it the note is replaced. When words go,
                                            the old file is kept in data/history. The answer is
-                                           { key, text, at }. A note belongs to the years it was
+                                           { key, text, at }. With a `mark` of your own (a short
+                                           string, new for each version), a request sent twice is
+                                           written once. A note belongs to the years it was
                                            written about: one from `loose` has its first day in its
                                            key, Jupiter/Saturn@2004-03-14, and goes back to its
                                            period when the birth details do. Notes live in the

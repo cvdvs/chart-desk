@@ -2309,10 +2309,19 @@ navigator.locks?.request(lockOf(WINDOW), () => new Promise(() => {})).catch(() =
 const boxes = new Map();          // the same id → its box on the page
 const leftBehind = new Set();     // ids with words from a closed window, while their box is in use here
 let notesChanged = () => {};      // the open journal lists what is still waiting
-function keepNote(n) {
+let marks = 0;
+/**
+ * Every change of a draft goes through here. New words get a new `mark`, by which the server knows
+ * whether it has written them: a window that closes at once, or whose answer gets lost, never hears
+ * it. `after` lists the marks sent since `base`, the version these words started from.
+ */
+function keepNote(n, change = {}) {
+  Object.assign(n, change);
+  if ('text' in change) n.mark = `${WINDOW}-${marks++}`;
+  if ('base' in change) n.after = [];
   unsaved.set(n.id, n);
-  const { text, base, from, to, created, gaveUp, since } = n, sent = [...n.sent ?? []].at(-1);
-  n.kept = store.set(`${NOTE}${n.id}|${WINDOW}`, { text, base, from, to, created, gaveUp, since, sent });
+  const { text, mark, base, after, from, to, created, gaveUp } = n;
+  n.kept = store.set(`${NOTE}${n.id}|${WINDOW}`, { text, mark, base, after, from, to, created, gaveUp });
 }
 function dropNote(n) {
   clearTimeout(n.timer);
@@ -2325,8 +2334,8 @@ const postNote = (slug, body, more) => fetch(`/api/profiles/${slug}/journal/note
 function sendNote(n) {
   clearTimeout(n.timer);
   if (n.sending || n.clash) return n.sending;
-  const { key, text, base, from, to, created, gaveUp } = n, body = JSON.stringify({ key, text, base, from, to, created, gaveUp });
-  n.sent = (n.sent ?? new Set()).add(text);                             // the server may have it even if the answer gets lost
+  if (n.after.at(-1) !== n.mark) keepNote(n, { after: [...n.after, n.mark] });
+  const { key, text, mark, base, after, from, to, created, gaveUp } = n, body = JSON.stringify({ key, text, mark, base, after, from, to, created, gaveUp });
   n.sending = (async () => {
     let done = false, moved = false;
     n.problem = null;
@@ -2336,22 +2345,22 @@ function sendNote(n) {
       const a = await r.json().catch(() => ({}));
       if (r.ok && typeof a.text === 'string' && a.text.endsWith(text.trim() ? text : '')) {
         moved = a.key !== key;                                          // the birth details changed since this page was opened
-        n.base = moved ? null : a.at;
-        n.gaveUp = undefined;
-        n.sent.clear();
-        if (!moved) savedHere.set(n.id, { text: a.text, at: a.at, when: performance.now() });
-        if (!moved && n.period) n.period.noteAt = a.at;
-        done = n.text === text;
-        if (done) dropNote(n); else { keepNote(n); sendSoon(n, 900); }   // more was typed meanwhile
+        done = n.mark === mark;
+        const is = a.now ?? a;                                          // a save that was sent again: the note as it is by now
+        if (!moved) savedHere.set(n.id, { ...is, when: performance.now() });
+        if (!moved && n.period) n.period.noteAt = is.at;
+        if (done) {
+          dropNote(n);
+          if (!moved && a.now && a.now.text !== text) n.fill?.(a.now.text);
+        } else {                                                        // more was typed meanwhile
+          if (n.after.includes(mark)) keepNote(n, { base: a.at, gaveUp: undefined });
+          sendSoon(n, 900);
+        }
       } else if (r.ok) throw new Error('something else answers at this address');
-      else if (r.status === 409 && n.sent.delete(text) && n.sent.has(a.current?.text)) {   // our own words, from a save whose answer got lost
-        n.base = a.current.at;
-        sendSoon(n, 0);
-      } else if (r.status === 409 && a.current && n.chose?.text === text && n.text === text) {   // changed once more after the question was answered, and nothing typed since
-        n.base = a.current.at;
-        n.text = n.chose.text = n.chose.from(a.current.text);
+      else if (r.status === 409 && a.current && n.chose?.mark === mark && n.mark === mark) {   // changed once more after the question was answered, and nothing typed since
+        keepNote(n, { base: a.current.at, text: n.chose.from(a.current.text) });
+        n.chose.mark = n.mark;
         n.fill?.(n.text);
-        keepNote(n);
         sendSoon(n, 0);
       } else if (r.status === 409 && a.current) {                       // changed in another window
         n.clash = a.current;
@@ -2386,15 +2395,12 @@ async function gatherNotes(slug = '') {
     if (win === WINDOW || open.has(lockOf(win)) || (slug && who !== slug) || typeof d?.text !== 'string') continue;
     const person = S.profiles.find((p) => p.slug === who);
     if (!person || (d.created && person.created && d.created !== person.created)) continue;   // deleted since: it waits, in case they come back
-    // a window that closes at once never hears that its words were saved
-    const { text, base, from, to, created, since, sent } = d;
-    const r = await postNote(who, JSON.stringify({ key, text, base, from, to, created, since, check: true })).catch(() => null), { saved } = await r?.json().catch(() => ({})) ?? {};
-    if (saved && !d.gaveUp) { store.drop(slot); continue; }
-    if (!r || r.status === 404 || r.status >= 500 || (r.ok && typeof saved !== 'boolean')) continue;   // no answer from Chart Desk: they stay for the next round
+    const r = await postNote(who, JSON.stringify({ mark: d.mark, check: true })).catch(() => null), { saved } = await r?.json().catch(() => ({})) ?? {};
+    if (saved) { store.drop(slot); continue; }
+    if (saved !== false) continue;                                      // no answer from Chart Desk: they stay for the next round
     if (!store.get(slot, null)) continue;                               // another window took them up meanwhile
     if (unsaved.has(id) || boxes.get(id)?.isConnected) { leftBehind.add(id); continue; }
-    const n = { ...d, id, slug: who, key, sent: new Set(sent === undefined ? [] : [sent]) };
-    if (saved) n.chose = { text, from: (other) => other };              // only the version put aside is still to be kept
+    const n = { after: [], ...d, id, slug: who, key };
     keepNote(n);
     if (n.kept) store.drop(slot);
     sendSoon(n, 900);
@@ -2448,7 +2454,7 @@ function tabJournal(pane, p, at = null) {
     const msg = h('div', { class: 'jr-msg', role: 'status' });
     let given = null;                                       // the version put aside for the other one, until more is typed
     const put = (text) => { period.note = text; ta.rows = rowsFor(text); onText?.(text); };   // the journal in memory follows the box
-    const draft = () => follow(unsaved.get(id) ?? { id, slug: p.slug, key: period.key, base: period.noteAt, from: period.start.slice(0, 10), to: period.end.slice(0, 10), created: p.created });
+    const draft = () => follow(unsaved.get(id) ?? { id, slug: p.slug, key: period.key, base: period.noteAt, after: [], from: period.start.slice(0, 10), to: period.end.slice(0, 10), created: p.created });
     const show = (saved, moved) => {
       const n = unsaved.get(id);
       status.textContent = saved ? 'saved' : '';
@@ -2458,13 +2464,10 @@ function tabJournal(pane, p, at = null) {
       const settle = (both) => {
         const mine = n.text, from = (other) => (both ? [other, mine].filter((t) => t.trim()).join('\n\n') : other), text = from(n.clash.text);
         given = both || !mine.trim() ? null : { text: mine, clash: n.clash, base: n.base };   // with its old base the question is asked again, in any window
-        n.base = period.noteAt = n.clash.at;
-        n.text = text;
-        n.chose = { text, from };
-        n.gaveUp = both ? undefined : mine;
-        n.clash = null;
+        period.noteAt = n.clash.at;
         fill(text);
-        keepNote(n);
+        keepNote(n, { text, base: n.clash.at, clash: null, gaveUp: both ? undefined : mine });
+        n.chose = { mark: n.mark, from };
         sendNote(n);
         show();
       };
@@ -2477,11 +2480,9 @@ function tabJournal(pane, p, at = null) {
         ] : n?.clash ? ['This note was deleted in another window. ', btn('Keep mine', () => settle(true)), ' ', btn('Delete it here too', () => settle(false))]
           : n?.problem ? [n.problem]
           : given ? ['Your version was put aside, with a copy in data/history. ', btn('Bring it back', () => {
-            const back = draft();
-            Object.assign(back, given);
+            fill(given.text);
+            keepNote(draft(), given);
             given = null;
-            fill(back.text);
-            keepNote(back);
             show();
           })] : []));
       notesChanged();
@@ -2492,9 +2493,7 @@ function tabJournal(pane, p, at = null) {
     ta.addEventListener('input', () => {
       put(ta.value);
       const n = draft();
-      n.text = ta.value;
-      n.since = Date.now();
-      keepNote(n);
+      keepNote(n, { text: ta.value });
       sendSoon(n, 900);
       if (given) { given = null; show(); }
     });

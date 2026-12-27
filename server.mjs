@@ -584,8 +584,9 @@ const server = createServer(async (req, res) => {
     if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document' && !path.endsWith('.svg')) {
       return send(res, 403, { error: 'cross-site request refused' });
     }
-    // A page can also have the browser fetch a link ahead of time, and that doesn't say where it came from. Chart Desk never does.
-    if (path.startsWith('/api/') && /prefetch/.test(req.headers['sec-purpose'] ?? '')) return send(res, 403, { error: 'fetched ahead of time, refused' });
+    // A page can also have the browser fetch a link ahead of time, and that doesn't say where it came from. When the browser
+    // gets our own page ready ahead of time, the page's requests say they are ours.
+    if (path.startsWith('/api/') && /prefetch/.test(req.headers['sec-purpose'] ?? '') && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'fetched ahead of time, refused' });
 
     // ————— agent-facing docs —————
     if (path === '/llms.txt' || path === '/api' || path === '/api/') {
@@ -723,10 +724,9 @@ const server = createServer(async (req, res) => {
       if (view === 'journal/note') {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text, base }' });
         const { key, text, check, ...more } = await readBody(req, 3_000_000);   // room for a note of 200,000 characters and one given up for it
+        if (check) return send(res, 200, { saved: noteWasSaved(more.mark) });
         const { birth } = getProfile(slug) ?? profile;                   // as it is by now
-        const opts = { ...more, cast: cachedCast(birth) };
-        if (check) return send(res, 200, { saved: noteWasSaved(slug, key, text, opts) });
-        const { clash, ...saved } = saveDashaNote(slug, key, text, opts);
+        const { clash, ...saved } = saveDashaNote(slug, key, text, { ...more, cast: cachedCast(birth) });
         if (clash) return send(res, 409, { error: 'this note was changed since', key: saved.key, current: clash });
         return send(res, 200, saved);
       }

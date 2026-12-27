@@ -230,7 +230,7 @@ export async function mountCalc(main, deps) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const FIELD_NAME = { text: 'phrase', folder: 'collection', kind: 'source', title: 'title', where: 'page or link', note: 'note', sentence: 'sentence' };
   const inWords = (k, v) => (k === 'cards' ? `the card was ${v.map((c) => LABEL[c]).join(', ') || 'automatic'} there` : v ? `the ${FIELD_NAME[k]} was “${KIND_LABEL[v] ?? v}” there` : `it had no ${FIELD_NAME[k]} there`);
-  const goesOn = (long, short) => !short || (long.startsWith(short) && !/^[\p{L}\d]/u.test(long.slice(short.length)));   // the same words, then more
+  const goesOn = (long, short) => !short || (long.startsWith(short) && !/^\p{M}|^\S?[\p{L}\d]/u.test(long.slice(short.length)));   // the same words, then more (“can’t” isn’t “can” and more)
   function bothTexts(was, mine, theirs) {
     if (!goesOn(mine, was) || !goesOn(theirs, was)) return `${theirs}\n\n${mine}`;
     return goesOn(theirs, mine) ? theirs : goesOn(mine, theirs) ? mine : `${theirs}\n\n${mine.slice(was.length).trim()}`;   // what both began with, once
@@ -344,7 +344,7 @@ export async function mountCalc(main, deps) {
       const f = read(), { kind, title, where, sentence, ...rest } = f, body = { ...rest, source: { kind, title, where, sentence } };
       busy = true;
       try {
-        const r = await fetch(`/api/gematria/phrases${existing ? `/${p.id}` : ''}`, { method: existing ? 'PATCH' : 'POST', headers: JSON_H, body: JSON.stringify(existing ? { ...body, base } : body) });
+        const r = await fetch(`/api/gematria/phrases${existing ? `/${existing.id}` : ''}`, { method: existing ? 'PATCH' : 'POST', headers: JSON_H, body: JSON.stringify(existing ? { ...body, base } : body) });
         const out = await r.json().catch(() => ({}));
         if (r.status === 409 && out.existing) {
           say(`Already saved as “${out.existing.text}”. `, h('button', { class: 'btn sm', onclick: () => {
@@ -353,13 +353,17 @@ export async function mountCalc(main, deps) {
           } }, 'Open it'));
         } else if (r.status === 409 && out.current) {
           base = out.current.edited;
-          say(`This phrase was changed in another window too. The fields now hold both versions${lay(was, f, asFields(out.current))}. Look them over and press Save again.`);
+          say(`This phrase was changed in another window too. The fields now hold both versions${lay(was, read(), asFields(out.current))}. Look them over and press Save again.`);
         } else if (r.status === 404 && existing) {
           existing = null;
           say('This phrase was deleted in another window. Press Save again to save it as a new one.');
         } else if (!r.ok) throw new Error(out.error ?? `Chart Desk answered with an error (${r.status}).`);
         else {
           if (!existing) store.set('cd-calc-source', { kind, title, where });
+          if (!same(read(), f) || newTag.value.trim()) {   // more was typed while it was being saved
+            existing = out; base = out.edited; was = f; busy = false;
+            return submit();
+          }
           close();
           toast(!existing && f.folder ? `Saved to ${f.folder}` : 'Saved');
           await reload().catch(() => {});
@@ -399,9 +403,11 @@ export async function mountCalc(main, deps) {
             h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
             h('button', { class: 'btn primary', onclick: submit }, 'Save')))));
     modal.addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); submit(); return; }
-      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); if (!e.repeat) leave(); return; }   // held down, it would answer its own question
-      if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) { e.preventDefault(); submit(); }
+      // a key held down would answer the question it has just raised: only the first press counts
+      const once = (act) => { e.preventDefault(); e.stopPropagation(); if (!e.repeat) act(); };
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') once(submit);
+      else if (e.key === 'Escape' && !e.isComposing) once(leave);
+      else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) once(submit);
     });
     const close = () => modal.remove();
     document.querySelector('#modal-root').append(modal);
