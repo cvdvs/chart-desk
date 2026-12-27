@@ -20,7 +20,7 @@ installed properly, this still works; there is no reason to port it.
 
 | | |
 |---|---|
-| `main.m` | the whole app, ~330 lines |
+| `main.m` | the whole app |
 | `Info.plist` | bundle metadata + the ATS exception for plain-HTTP loopback |
 | `AppIcon.icns` | built from `icon-source.png` |
 | `icon-source.png` | the original 809×809 artwork |
@@ -57,6 +57,10 @@ the colour behind the page before it paints.
 there is no seam. Injected CSS pushes `.side-head` and `.main-inner` down to
 clear the buttons. Injected here rather than added to `app.css`, so the browser
 and the phone are untouched.
+
+**Asks and picks files.** A `WKWebView` answers `confirm()` with no by itself and
+ignores file fields, so Delete and Add files would do nothing. The window shows the
+question and the file panel for them.
 
 **Keeps browsing out.** Any URL that is not the local server opens in the real
 browser instead of taking over the window.

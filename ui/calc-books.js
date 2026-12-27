@@ -192,7 +192,7 @@ export function openBooks(box, { h, fill, api, toast, fmt, counted }) {
       out ? h('button', { class: 'btn sm', 'aria-label': `Take out ${b.title}`, onclick: out }, 'Take out') : null);
   }
 
-  // asked in the page: the Mac app's window has no confirm()
+  // asked in the page, where what happens to the file or folder fits in the question
   function takeOut(name, what, address) {
     const close = () => { modal.remove(); root.focus({ preventScroll: true }); };
     const no = h('button', { class: 'btn', onclick: close }, 'Cancel');
