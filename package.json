@@ -1,8 +1,8 @@
 {
   "name": "chart-desk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
-  "description": "Local, on-device astrology chart engine — Vedic (D1–D60, panchanga, vimshottari, jaimini), Human Design, and Matrix of Destiny. Utility app + LLM-friendly API.",
+  "description": "Local, on-device astrology desk — Vedic (D1–D60, panchanga, vimshottari, jaimini), tropical, Human Design and Matrix of Destiny charts, the real sky, a dasha journal, and a gematria calculator that searches your own books. Utility app + LLM-friendly API.",
   "author": "Claudia Vaduvescu",
   "license": "MIT",
   "keywords": [
@@ -13,7 +13,9 @@
     "matrix-of-destiny",
     "ephemeris",
     "panchanga",
-    "vimshottari"
+    "vimshottari",
+    "planetarium",
+    "gematria"
   ],
   "engines": {
     "node": ">=18"

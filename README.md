@@ -1,12 +1,15 @@
 # Chart Desk
 
-A local, on-device astrology chart engine. It computes **Vedic** (Jyotish),
-**tropical**, **Human Design**, and **Matrix of Destiny** charts for saved people
-or one-off casts, and serves them as a small web app, as clean Markdown packs, and as SVG/PDF
-drawings. Everything runs on your own machine — no accounts, no network calls, no
-analytics, nothing leaves the device.
+A local, on-device astrology desk. It computes **Vedic** (Jyotish), **tropical**,
+**Human Design**, and **Matrix of Destiny** charts for saved people or one-off casts, and
+serves them as a small web app, as clean Markdown packs, and as SVG/PDF drawings. It also
+shows the real sky over any place and moment, keeps a journal along the dashas, and has a
+gematria calculator that can search your own books. Everything runs on your own machine —
+no accounts, no network calls, no analytics, nothing leaves the device.
 
 It is deliberately unbranded and utility-first: a workbench, not a product.
+
+![The Sky page: the zodiac, the planets and the constellation figures over their stars](docs/screenshots/sky.png)
 
 ![A Vedic birth chart in Chart Desk: the North Indian diamond, the at-a-glance card and the dasha bar](docs/screenshots/vedic.png)
 
@@ -34,15 +37,26 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   cancellations are listed beside them, not applied. It leads with where the two Moons
   agree and where they rub, shows how far each recorded birth time can be off before the
   reading changes, and goes past the Moons: where each person's lagna, Moon and Venus fall
-  in the other's chart (D1 and D9), and Jaimini's Upapada and Darakaraka.
+  in the other's chart (D1 and D9), and Jaimini's Upapada and Darakaraka. **On a date** reads
+  one day from both charts: each one's dashas, the eclipses and stations around it, and
+  what lands where the two charts touch.
 - **Tropical** — the Western view in its own tab: the natal wheel, the solar return
   with that year's profection, and synastry between any two people on the desk.
+- **The Sky** — the real sky over a place you choose, at any moment from 1800 to 2399:
+  the planets, 5,044 stars, the Milky Way, and all 88 constellations with a figure drawn over
+  each. Drag to look around, open someone's birth sky, or press Play and watch it turn.
 - **The sky right now** — on the dashboard, every body in both zodiacs: sign,
-  degree, retrograde, nakshatra and pada, and when each one changes sign.
+  degree, retrograde, nakshatra and pada, and when each one changes sign. Pick a date
+  and it shows that day instead.
+- **Journal** — a person's life laid out along the Vimshottari dasha, period by period,
+  with room for your own note on each. The notes stay in that person's file.
 - **Exports** — every view as Markdown or PDF, grouped the way the tabs are: the
   intake pack with everything, the Vedic charts, dashas, year and transits, the
   tropical natal chart, solar return and synastry, Human Design, Matrix, and
   compatibility with anyone on the desk. Every chart drawing saves as a PNG.
+- **Calculator** — gematria in 22 ciphers. Type a phrase to see its values, search for
+  words that share them, or set a target and find the endings that reach it. Phrases you
+  save keep notes, tags and collections, and any phrase makes a card, still or moving.
 - **Research tools** — filter a cohort by category, tag, or *placement*
   (`moon.nakshatra=Magha`) and export one row per person as Markdown or CSV, with a
   distribution of every column. Bulk-import many people from a list at once.
@@ -50,6 +64,20 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
 Charts degrade honestly: with no birth time, the cast falls back to noon, the
 Human Design chart is withheld (it needs the hour), and house/varga layers carry a
 caveat rather than pretending precision.
+
+## Bring your own books and notes
+
+The Calculator works offline with a free dictionary: the 1934 Webster's word list and
+Wiktionary's meanings. Add your own PDFs, EPUBs, Markdown or text files, or point it at a
+folder such as an Obsidian vault, and it searches those too: every hit names the book and
+the chapter or page.
+
+What you add stays on your computer. The app reads a folder where it is and never writes to
+it, and git ignores your files and the index built from them.
+
+Scanned books have no text to read until they go through OCR.
+[obsidian-bookshelf](https://github.com/cvdvs/obsidian-bookshelf) turns ebooks and scans into
+Markdown, and the Calculator reads the folders it makes, chapter by chapter.
 
 ## Screenshots
 
