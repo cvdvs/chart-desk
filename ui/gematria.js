@@ -69,11 +69,11 @@ for (let step = 0, power = 1; step < 54; step++, power = (power * 2) % 81) {
 
 // letters that are no plain letter plus a mark, so taking the marks off doesn't reach them
 const SPELLED = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ħ: 'h', ŋ: 'n', ĸ: 'k', ı: 'i' };
-/** Lower case, with every accented letter as its plain one: ș counts as s, é as e, ø as o */
+/** Lower case, with every accented letter as its plain one: ș counts as s, é as e, ø as o; ﬁ drawn as one sign is f and i, and a wide Ａ an a */
 export function plain(text) {
   const t = text.toLowerCase();
   if (!/[^\x00-\x7f]/.test(t)) return t;   // most of the word list: nothing to do
-  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[ßæœøłđðþħŋĸı]/g, (ch) => SPELLED[ch]);
+  return t.replace(/[\ufb00-\ufb06\uff01-\uff5e]/g, (ch) => ch.normalize('NFKC')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[ßæœøłđðþħŋĸı]/g, (ch) => SPELLED[ch]);
 }
 // three ciphers leave out a note in square brackets
 const withoutBrackets = (text) => plain(text.replace(/\[.+\]/g, ''));
@@ -84,28 +84,53 @@ function sum(text, key) {
   return total;
 }
 
-// first, last, second, next to last, and so on until the ends meet
-function foldedFromTheEnds(items) {
-  const order = [];
-  let front = 0, back = items.length - 1;
-  while (front <= back) {
-    order.push(items[front++]);
-    if (front <= back) order.push(items[back--]);
-  }
-  return order;
-}
-
 // XenoCurrent: two neighboring characters read as one base-36 number point to
 // a digit on the ring; move one character along and add the next pair's digit.
-// One character points to the ring by itself. XCA first folds the phrase in from its ends.
-function xenoCurrent(text, antipodal) {
-  const places = Array.from(plain(text).replace(/[^a-z0-9]/g, ''), (ch) => AQ.get(ch));
-  if (places.length === 0) return 0;
-  if (places.length === 1) return RING[places[0]];
-  const run = antipodal ? foldedFromTheEnds(places) : places;
+// One character points to the ring by itself. XCA first folds the phrase in from
+// its ends: first, last, second, next to last, and so on until they meet.
+const placesOf = (text) => {
+  const places = [];
+  for (const ch of plain(text)) if (AQ.has(ch)) places.push(AQ.get(ch));
+  return places;
+};
+const pair = (a, b) => RING[(36 * a + b) % 54];
+function inOrder(places, from, to) {
   let total = 0;
-  for (let i = 1; i < run.length; i++) total += RING[(36 * run[i - 1] + run[i]) % 54];
+  for (let i = from + 1; i < to; i++) total += pair(places[i - 1], places[i]);
   return total;
+}
+function folded(places, from, to) {
+  let total = 0;
+  for (let a = from, b = to - 1; a < b; a++, b--) {
+    total += pair(places[a], places[b]);
+    if (a + 1 < b) total += pair(places[b], places[a + 1]);
+  }
+  return total;
+}
+function xenoCurrent(text, antipodal) {
+  const places = placesOf(text);
+  if (places.length < 2) return places.length ? RING[places[0]] : 0;
+  return (antipodal ? folded : inOrder)(places, 0, places.length);
+}
+/**
+ * XC or XCA of a phrase with an ending after it, for one ending after another: (ending) => its value. Only the pairs the
+ * ending has a part in are counted again, so a long phrase takes no longer than a short one.
+ */
+export function xenoWith(phrase, key) {
+  const p = placesOf(phrase), m = p.length, own = inOrder(p, 0, m), left = [];   // left[n]: the fold of what n letters of ending don't reach
+  return (ending) => {
+    const e = placesOf(ending), n = e.length, met = Math.min(m, n);
+    if (!met) return m ? xenoCurrent(phrase, key === 'xca') : xenoCurrent(ending, key === 'xca');
+    if (key === 'xc') return own + pair(p[m - 1], e[0]) + inOrder(e, 0, n);
+    let total = 0;
+    for (let j = 0; j < met; j++) {
+      total += pair(p[j], e[n - 1 - j]);
+      if (j + 1 < met) total += pair(e[n - 1 - j], p[j + 1]);
+    }
+    if (m > n) total += pair(e[0], p[n]) + (left[n] ??= folded(p, n, m));
+    if (n > m) total += pair(e[n - m], e[0]) + folded(e, 0, n - m);
+    return total;
+  };
 }
 
 const aq = (t) => sum(plain(t), AQ);
@@ -273,7 +298,7 @@ export function plexenomy(n) {
 /**
  * What a typed line asks the search for:
  *   text      words that start with it, and your own sources with it in them
- *   values    phrases worth these numbers: 73, 108 goes along the tiles from the first one, AQ=73 names its cipher
+ *   values    phrases worth these numbers: 93, 57 goes along the tiles from the first one, AQ=93 names its cipher
  *   complete  endings that take the phrase to the targets on the page ([{ key, value }], '' = not set); they come before anything typed
  *   null      nothing to look for; with error, `description` says what to put right
  */
@@ -288,10 +313,11 @@ export function readSearch(input, { targets = [] } = {}) {
     if (!String(value ?? '').trim()) continue;
     const cipher = cipherOf(named), target = whole(value);
     if (!cipher) return unknown(named);
-    const { key, label } = cipher;
+    const { key, label } = cipher, has = valueOf(query, key);
     if (target === null) return cannot(`The ${label} target has to be a whole number.`);
     if (goals.some((g) => g.key === key)) return cannot(`There are two ${label} targets. Keep one of them.`);
-    goals.push({ key, label, target, needed: target - valueOf(query, key) });
+    if (target < has && onlyAdds(cipher)) return cannot(`${label} is at ${has} already, and an ending can only add to it.`);
+    goals.push({ key, label, target, needed: target - has });
   }
   const skip = goals.filter((g) => cipherOf(g.key).skipsBrackets).map((g) => g.label);   // an ending can't be counted on when part of the phrase isn't
   if (skip.length && /[[\]]/.test(query)) return cannot(`${skip.join(' and ')} ${skip.length > 1 ? 'leave' : 'leaves'} out anything in [square brackets]. Take that part out first.`);
@@ -300,8 +326,9 @@ export function readSearch(input, { targets = [] } = {}) {
   const byName = query.includes('=');
   if (!byName && /[^-\d\s,*]/.test(query)) return { mode: 'text', query, description: `Words starting with “${query}”, and your saved phrases, people, books and notes containing it` };
 
-  // one piece per cipher: the one it names, or the next tile's
-  const pieces = query.split(/[,;]/);
+  // one piece per cipher: the one it names, or the next tile's. A comma can also be part of a number, as the tiles write
+  // it: AQ=5,637, or 5,637 alone (as a list it could never match, because Ordinal is always below AQ)
+  const pieces = query.replace(byName ? /=\s*-?\d{1,3}(?:,\d{3})+(?!\d)/g : /^\d{1,2},\d{3}$/, (n) => n.replaceAll(',', '')).split(/[,;]/);
   if (!byName && pieces.length > CIPHERS.length) return cannot(`That’s ${pieces.length} numbers, and there are ${CIPHERS.length} ciphers.`);
   const seen = new Set(), conditions = [];
   for (const [i, piece] of pieces.entries()) {
@@ -319,7 +346,13 @@ export function readSearch(input, { targets = [] } = {}) {
   if (!conditions.length) return cannot('Every cipher is left open. Put a number in for one of them.');
   return { mode: 'values', query, conditions, description: `Looking for ${conditions.map((c) => `${c.label} ${c.value}`).join(' · ')}${byName ? '' : ', in the order of the tiles'}` };
 }
-const whole = (v) => (/^-?\d+$/.test(String(v).trim()) && Number.isSafeInteger(Number(v)) ? Number(v) : null);
+// no character takes anything away, as some do in Vaxen and Based Atlanteanism
+const onlyAdds = ({ key, additive }) => additive && Array.from(AQ_ORDER).every((ch) => valueOf(ch, key) >= 0);
+/** A whole number as people type it (5637, 5,637 or -12), or null */
+export const whole = (v) => {
+  const t = String(v ?? '').trim(), n = /^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(t) ? Number(t.replaceAll(',', '')) : NaN;
+  return Number.isSafeInteger(n) ? n : null;
+};
 
 // ————— learning aids: a cipher's letter chart, a number's facts —————
 // The rows each chart is shown in, so the cipher's pattern can be seen: the AQ

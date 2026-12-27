@@ -149,6 +149,32 @@ async function downloadPNG(svgEl, filename, { transparent = false, scale = 2 } =
   const a = h('a', { href: canvas.toDataURL('image/png'), download: filename });
   a.click();
 }
+// ————— dialogs: all of them open in #modal-root —————
+// A selection dragged out of a field ends as a click on the overlay behind the dialog, which would close it: only a
+// press that began on the overlay counts.
+let pressedOn = null;
+document.addEventListener('pointerdown', (e) => { pressedOn = e.target; }, true);
+document.addEventListener('click', (e) => { if (e.target.classList?.contains('overlay') && e.target !== pressedOn) e.stopPropagation(); }, true);
+// While one is open, Tab stays in it. When it closes, the focus goes back to where it was.
+const dialogs = $('#modal-root'), cameFrom = new WeakMap();
+dialogs.addEventListener('focusin', (e) => {
+  const box = [...dialogs.children].find((b) => b.contains(e.target));
+  if (!cameFrom.has(box)) cameFrom.set(box, e.relatedTarget);
+});
+new MutationObserver((changes) => {
+  const open = [...dialogs.children], top = open.at(-1), back = cameFrom.get(changes.flatMap((c) => [...c.removedNodes]).at(-1));
+  if (top && !cameFrom.has(top)) cameFrom.set(top, document.activeElement);   // nothing in it took the focus
+  $('.layout').inert = open.length > 0;
+  open.forEach((b) => { b.inert = b !== top; });
+  if (!back) return;
+  if (document.activeElement === document.body) back.focus({ preventScroll: true });
+  else if (top && !cameFrom.get(top)) cameFrom.set(top, back);   // it opened in place of the one that closed
+}).observe(dialogs, { childList: true });
+// Escape with the focus nowhere (after a press on a dialog's own blank part, say) is meant for the one on top
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target === document.body) dialogs.lastElementChild?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+});
+
 // ————— lightbox (click any chart → full-screen) —————
 function openLightbox(svgEl) {
   if (!svgEl) return;

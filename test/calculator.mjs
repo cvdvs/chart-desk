@@ -53,6 +53,11 @@ const S = await import('../lib/gematria/search.mjs');
   ok(!off.length && G.wordValues('Ștefan și', 'aq').map((w) => w.word).join() === 'Ștefan,și' && G.calculate('Ștefan').letters === 6,
     `ciphers: an accented letter counts as its plain one in all 22, and the phrase stays as it was typed${off.length ? ` (off: ${off.slice(0, 4).join('; ')})` : ''}`);
   ok(['ψῆφος', 'мир', '✦ 🜁'].every((t) => G.valueOf(t, 'aq') === 0), 'ciphers: other alphabets and signs count nothing');
+  ok(G.CIPHERS.every((c) => G.valueOf('\ufb01nal o\ufb03ce', c.key) === G.valueOf('final office', c.key) && G.valueOf('\uff21\uff31 \uff11\uff12', c.key) === G.valueOf('AQ 12', c.key)), 'ciphers: ﬁ printed as one sign counts as f and i, and wide letters as plain ones');
+  let seed = 7;
+  const roll = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; }, signs = [...'abcdefghijklmnopqrstuvwxyz0123456789  -é'], text = (n) => Array.from({ length: n }, () => signs[roll(signs.length)]).join('');
+  off = ['xc', 'xca'].flatMap((key) => [0, 1, 2, 3, 7, 12, 40].flatMap((m) => { const start = text(m), after = G.xenoWith(start, key); return Array.from({ length: 300 }, () => text(roll(14))).filter((e) => after(e) !== G.valueOf(`${start} ${e}`, key)); }));
+  ok(!off.length, `ciphers: XC and XCA counted from the ending alone give what the whole phrase gives${off.length ? ` (${off.length} off, first after “${off[0]}”)` : ''}`);
   const one = G.calculate('something is ot wh');
   ok(one.values.aq === 339 && one.letters === 15 && one.words === 4 && G.wordValues('something is ot wh', 'aq').map((w) => w.value).join('·') === '191·46·53·49', 'ciphers: letters, words, and each word’s share');
   ok(G.CIPHERS.every((c) => [c.key, c.label, c.name].every((n) => G.cipherOf(n) === c)) && G.cipherOf('numeric qwerty')?.key === 'nq' && G.cipherOf('nope') === null, 'ciphers: each one answers to its key, its label and its full name');
@@ -65,6 +70,10 @@ const S = await import('../lib/gematria/search.mjs');
   const rs = (q, targets) => G.readSearch(q, targets ? { targets } : {}), pairs = (p) => p.conditions?.map((c) => `${c.key} ${c.value}`).join();
   ok(rs('harbor').mode === 'text' && rs('harbor').query === 'harbor', 'search box: a phrase alone searches by its start');
   ok(pairs(rs('73, 108')) === 'aq 73,ordinal 108' && pairs(rs('*, 108')) === 'ordinal 108' && pairs(rs('AQ=73, NQ=108')) === 'aq 73,nq 108', 'search box: values in the order of the tiles, * skips one, or each with its cipher');
+  ok(pairs(rs('5,637')) === 'aq 5637' && pairs(rs('93,57')) === 'aq 93,ordinal 57' && pairs(rs('456,123')) === 'aq 456,ordinal 123' && pairs(rs('AQ=5,637, NQ=108')) === 'aq 5637,nq 108' && rs('AQ=93,57').error
+    && rs('people', [{ key: 'aq', value: '5,555' }]).goals[0].target === 5555 && G.whole('1,234,567') === 1234567 && G.whole('12,34') === null && G.whole('') === null, 'search box: a comma inside a number, as the tiles write it, is not a list');
+  ok(/^AQ is at 123 already/.test(rs('people', [{ key: 'aq', value: '50' }]).description) && rs('people', [{ key: 'aq', value: '50' }]).error && !rs('people', [{ key: 'based-atlanteanism', value: '-900' }]).error && !rs('people', [{ key: 'xca', value: '3' }]).error,
+    'search box: a target the phrase has already passed is said, in the ciphers that only add');
   const plan = rs('people seek to seek', [{ key: 'aq', value: '555' }, { key: 'standard', value: '1000' }]);
   ok(plan.mode === 'complete' && plan.goals.map((g) => `${g.key} ${g.needed}`).join() === 'aq 227,standard 240', 'search box: with targets it plans completions, and says what is still needed');
   ok(rs('Ștefan', [{ key: 'aq', value: '333' }]).goals[0].needed === 333 - G.valueOf('Stefan', 'aq'), 'search box: a target counts the accented letters already typed');
@@ -115,6 +124,12 @@ const S = await import('../lib/gematria/search.mjs');
     'dictionary builder: names, other languages, unknown words and a later obsolete sense are left out');
   ok(info.tagged === 7 && info.defined === 7 && info.entriesRead === 14 && /^[0-9a-f]{64}$/.test(info.sourceSha256) && readFileSync(join(DICT, 'README.md'), 'utf8') === 'kept' && existsSync(join(DICT, 'words.txt')) && !existsSync(join(DICT, 'defs/zz.json'))
     && !readdirSync(QA).some((f) => /^dict\./.test(f)), 'dictionary builder: the new files go in whole, the word list and the README stay');
+  const before = readFileSync(join(DICT, 'built.json'), 'utf8'), swap = (more) => put('dict/built.json', JSON.stringify({ ...JSON.parse(before), ...more }));
+  swap({ defined: 100 });
+  const few = await thrown(() => B.install(files, DICT)), cut = put('cut.jsonl.gz', gzipSync('{"word":"ember"}\n'.repeat(5000)).subarray(0, 60)), page = put('page.jsonl.gz', '<html>Not found</html>');
+  ok(/only 7 words a meaning, and the dictionary here has 100/.test(few?.message) && JSON.parse(readFileSync(join(DICT, 'built.json'), 'utf8')).defined === 100 && /cut short/.test((await thrown(() => B.build({ source: cut, words, quiet: true })))?.message)
+    && /isn’t the \.jsonl\.gz/.test((await thrown(() => B.build({ source: page, words, quiet: true })))?.message) && !readdirSync(QA).some((f) => /^dict\./.test(f)), 'dictionary builder: a wrong, a cut or a much smaller download changes nothing and says why');
+  put('dict/built.json', before);
   ok(D.shardOf('Éclair') === 'ec' && D.shardOf('a') === 'a_' && TH.stem('burning') === 'burn' && TH.stemsOf('The tropical drinks of the islands').join() === 'trop,drink,island', 'dictionary: the file a word’s meaning is in, and its stems');
 
   const f = S.makeSearch({ listProfiles: () => [], dictDir: DICT }), words1 = { from: ['words'] };
@@ -191,6 +206,10 @@ const PDF_READERS = [...(process.platform === 'darwin' ? [true] : []), ...(has('
     'phrases: 1 to 8 words between punctuation, without footnotes, numbers in front, links or pictures');
   ok(md('---\ntags: [a]\n---\n# The tower\nSome [[Black Sun|dark sun]] and [[Folder/Page Name#Part]].\n![[picture.png]]\n> [!note] A callout\n> with a line\n\n- [ ] a task\n```js\nconst x = 1;\n```\nafter it %% hidden %% goes on ^abc-1\nA note[^1] here\n| Cell one | Cell two |\n|---|---|')
     === 'The tower|Some dark sun and Page Name|A callout|with a line|a task|after it goes on|A note here|Cell one|Cell two', 'phrases: a note without its front matter, code, comments, embeds and link marks');
+  const odd = ['[[a ', '![[a ', '[a ', 'a <b ', '<!-- a ', '%% a ', '<sup> a ', '- ', '🌙'], t0 = Date.now();
+  for (const x of odd) md(`a${x.repeat(240e3 / x.length)}b`);
+  for (const x of ['<a ', '<p ', '<sup>', '<style ', '<!-- ']) T.phrasesOf(T.textOfHtml(x.repeat(240e3 / x.length)));
+  ok(Date.now() - t0 < 6000 && md('a < b and <b>bold</b>, 3 <4') === 'a < b and bold' && md(`![](data:image/png;base64,${'A'.repeat(5000)}) after the picture`) === 'after the picture', `phrases: marks that never close don’t hold up the reading (${Date.now() - t0} ms)`);
   ok(T.phrasesOf(T.textOfHtml(page('<h1>One</h1><p>It <i>was</i> un<b>real</b>,\nsaid&nbsp;River&mdash;caf&eacute;<sup>3</sup> &#537;i hyper&shy;stition</p><script>no()</script>'))).join('|') === 'One|It was unreal|said River|café și hyperstition', 'phrases: a web page’s text, a block to a line');
   const wrapped = 'THE TOWER\n\nThe old tower stood at the end of the road, and nobody who lived in the\nvillage could say who had built it or why its only window looked toward the\nsea. In winter the light inside it burned all night long like a light-\nhouse for the lost.\nShort line\n', list = 'Buy milk\nCall River\nThe sea at night';
   ok(/looked toward the sea\. .*like a lighthouse for the lost\.\nShort line/.test(T.unwrap(wrapped)) && T.unwrap(wrapped).startsWith('THE TOWER\n') && T.unwrap(list) === list && T.unwrap(`${'word '.repeat(80)}\nShort`) === `${'word '.repeat(80)}\nShort`,
@@ -249,13 +268,14 @@ const VAULT = join(QA, 'My Vault');
   const slashed = VAULT.replace(/ /g, '\\ ');
   ok(F.folderAt(` ${VAULT}/ `) === VAULT && F.folderAt(`"${VAULT}"`) === VAULT && (process.platform === 'win32' || (F.folderAt(slashed) === VAULT && F.folderAt(`file://${encodeURI(VAULT)}`) === VAULT)), 'folders: a path as people paste one (quotes, a slash at its end, escaped spaces, file://)');
   ok(/whole path/.test(await refused('notes')) && /whole path/.test(await refused('')) && /no folder at/.test(await refused(join(QA, 'nope'))) && /a file, not a folder/.test(await refused(join(VAULT, 'list.txt')))
-    && /everything/.test(await refused('~')) && /everything/.test(await refused(homedir())) && /everything/.test(await refused(dirname(homedir()))) && /everything/.test(await refused('/')), 'folders: half a path, a missing one, a file, the home folder and what holds it are refused in words');
+    && /everything/.test(await refused('~')) && /everything/.test(await refused(homedir())) && /everything/.test(await refused(dirname(homedir()))) && /everything/.test(await refused('/'))
+    && /own folder/.test(await refused(ROOT)) && /own folder/.test(await refused(join(ROOT, 'data'))) && (!existsSync(`/System/Volumes/Data${homedir()}`) || /everything/.test(await refused(`/System/Volumes/Data${homedir()}`))), 'folders: half a path, a missing one, a file, the home folder, what holds it and Chart Desk’s own are refused in words');
   ok(F.pretty('the_salt-garden.epub') === 'The salt-garden' && F.pretty('țara-de-sus.md') === 'Țara de sus' && F.chaptersOf('intro\n# One\na\n## Two\nb\n### not this\n# Index\nc').map((c) => c.name).join('|') === '|One|Two', 'folders: a file name as a title, a Markdown file’s headings as chapters');
 
   const INDEX = join(QA, 'index'), FILES = join(QA, 'files');
   put('files/plain.md', '# First part\nAlpha words here.\n# Second part\nThe bell under the lake.'); put('files/two lanterns.epub', LANTERNS); put('files/broken.epub', 'hello');
   const shelves = [{ id: 'files', name: 'Your files', path: FILES, single: true }, { id: 'my-vault', name: 'My Vault', path: VAULT }];
-  const told = [], build = (more = {}) => { told.length = 0; return buildLibrary({ shelves, dir: INDEX, tell: (t) => told.push(t.title), ...more }); };
+  const told = [], notes = [], build = (more = {}) => { told.length = notes.length = 0; return buildLibrary({ shelves, dir: INDEX, tell: (t) => { if (t.note) notes.push(t.key); else told.push(t.title); }, ...more }); };
   const info = await build(), line = (i, text) => readFileSync(join(INDEX, i.file), 'utf8').split('\n').find((l) => l.startsWith(`${text}\t`));
   const book = (i, id) => i.books.find((b) => b.id === id), place = (i, id, ch) => `${i.books.findIndex((b) => b.id === id).toString(36)}:${ch}`;
   ok(info.books.length === 6 && info.shelves.map((s) => `${s.name} ${s.books}`).join() === 'Your files 2,My Vault 3' && info.books.find((b) => b.key === 'files/broken.epub').why.includes('damaged') && !book(info, 'broken'), 'index: a book for each file, one for all the notes of a folder; a broken file is named and stops nothing');
@@ -268,8 +288,14 @@ const VAULT = join(QA, 'My Vault');
 
   // read again: only what changed
   const same = (a, b) => readFileSync(join(INDEX, a.file), 'utf8') === b, before = readFileSync(join(INDEX, info.file), 'utf8');
+  ok(notes.join('|') === 'my-vault/Dreams/The Tower at Noon.md|my-vault/Dreams/Șarpele și luna.md|my-vault/list.txt', 'index: each note is told before it is read, so one that hangs is known by name');
   const second = await build();
-  ok(told.join() === 'Broken' && same(second, before) && JSON.stringify(second.books) === JSON.stringify(info.books), 'read again: nothing changed, so only the broken file is tried again');
+  ok(!told.length && same(second, before) && JSON.stringify(second.books) === JSON.stringify(info.books), 'read again: nothing changed, so nothing is read, the broken file neither');
+  await build({ retry: true });
+  ok(told.join() === 'Broken', 'read again: asked for with the button, the broken file is tried once more');
+  const hung = await build({ skip: ['my-vault/list.txt'], dir: join(QA, 'index3') }), after = await build({ dir: join(QA, 'index3') });
+  ok(hung.problems.length === 1 && hung.problems[0].shelf === 'my-vault' && hung.problems[0].file === 'list.txt' && /stopped at this one/.test(hung.problems[0].why) && book(hung, 'my-vault').chapters.length === 3 && !told.length && after.problems.length === 1
+    && !readFileSync(join(QA, 'index3', after.file), 'utf8').includes('call the harbor') && !(await build({ dir: join(QA, 'index3'), retry: true })).problems.length && told.join() === 'Broken,My Vault', 'read again: a note that hung is left out by name, the others are found, and the button tries it again');
   put('files/plain.md', '# First part\nGamma words now.'); put('files/a new one.txt', 'A newcomer sits first.'); rmSync(join(FILES, 'broken.epub'));
   const third = await build(), kept = readFileSync(join(INDEX, third.file), 'utf8');
   rmSync(INDEX, { recursive: true });
@@ -299,11 +325,14 @@ const VAULT = join(QA, 'My Vault');
   ok(bell?.kind === 'library' && bell.ref === 'My Vault · Dreams/The Tower at Noon' && bell.book.kind === 'notes' && bell.books === 2 && r.library.shelves.map((s) => `${s.id} ${s.found}`).join() === 'files 0,my-vault 1', 'search: a hit names its first book and chapter and counts the others, with a count for each shelf');
   r = f.search(G.readSearch('bell under'), { book: 'the-time-table' });
   ok(r.total === 1 && r.results[0].ref === 'The Time Table · The Clock & the Key' && r.library.shelf === 'my-vault' && r.library.books.length === 2 && f.search(G.readSearch('flame'), { shelf: 'files' }).total === 2 && f.search(G.readSearch('flame'), { shelf: 'my-vault' }).total === 0, 'search: shelf= and book= narrow it, and the other books of the shelf keep their counts');
+  ok(f.search(G.readSearch('sarpele doarme')).total === 1 && f.search(G.readSearch('ȘARPELE doarme')).total === 1 && f.search(G.readSearch('café')).results.some((x) => x.kind === 'words' && x.text.startsWith('cafe')), 'search: with or without accents');
   const v = G.valueOf('Gamma words now', 'aq');
   r = f.search(G.readSearch(`AQ=${v}`), { from: ['library'] });
   ok(r.results.some((x) => x.text === 'Gamma words now') && r.results.every((x) => G.valueOf(x.text, 'aq') === v) && f.search(G.readSearch('river')).results[0].kind === 'names' && f.search(G.readSearch('clock'), { from: ['library'], pos: 'n' }).total === 0, 'search: values and grammar read the books too, and people’s names are a source');
   const fire = f.search(G.readSearch('fire'), { from: ['words'], words: 2, letter: 'f', limit: 200 });
   ok(fire.total > 50 && fire.results.every((x) => x.text.split(' ').length === 2) && f.search(G.readSearch('fire'), { from: ['words'], letter: 'g' }).total === 0, 'search: narrowed by the number of words and the first letter');
+  const xeno = G.valueOf('people seek to seek ember', 'xca'), t1 = Date.now(), whole = f.search(G.readSearch('people seek to seek', { targets: [{ key: 'xca', value: String(xeno) }] }), { limit: 200 });
+  ok(whole.total > 100 && whole.results.every((x) => G.valueOf(x.text, 'xca') === xeno) && Date.now() - t1 < 4000, `search: completions for XCA alone, through every word (${Date.now() - t1} ms)`);
   const bad = async (o) => (await thrown(() => f.search(G.readSearch('x'), o)))?.message ?? '';
   ok(/^bad shelf= /.test(await bad({ shelf: 'nope' })) && /^bad book= /.test(await bad({ book: 'nope' })) && /^bad from= /.test(await bad({ from: ['words'], shelf: 'files' })), 'search: an unknown shelf or book is a bad request');
   const none = S.makeSearch({ listProfiles: () => [], library: L.makeLibrary(join(QA, 'no-index')) });
@@ -429,14 +458,27 @@ const VAULT = join(QA, 'My Vault');
     ok(r.status === 200 && r.body.note === 'edited' && r.body.pinned && r.body.cards.join() === 'standard,aq,nq', 'api: edit it; its card shows three ciphers at most, in the order given');
     r = await j(one, 'PATCH', { note: 'stale', base: ph.edited });
     ok(r.status === 409 && r.body.current.note === 'edited' && (await j(one, 'PATCH', { cards: 'aq' })).status === 400, 'api: an edit from a stale copy is a 409 that shows the current one');
+    const long = await Promise.all([{ note: 'n'.repeat(20001) }, { source: { kind: 'web', where: `https://example.com/${'a'.repeat(2000)}` } }, { source: { kind: 'book', sentence: 's'.repeat(5001) } }, { tags: Array.from({ length: 31 }, (_, i) => `t${i}`) }, { folder: 'f'.repeat(61) }, { text: 't'.repeat(501) }].map((x) => j(one, 'PATCH', x)));
+    ok(long.every((x) => x.status === 400 && /there is room for|has room for/.test(x.body.error)) && /The note has 20,001 characters, and there is room for 20,000\./.test(long[0].body.error) && (await j(one)).body.note === 'edited' && (await j(one, 'PATCH', { note: 'n'.repeat(20000) })).body.note.length === 20000, 'api: what is too long is refused with the number, never cut');
+    r = await j(one, 'PATCH', { note: 'edited' });
+    ok((await j(`${one}?base=${enc(ph.edited)}`, 'DELETE')).status === 409 && (await j(one)).body.edited === r.body.edited && r.body.edited > ph.edited, 'api: a delete from a stale copy is a 409 too, and the phrase stays');
     await j(`${A}/phrases`, 'POST', { text: 'people seek to seek', tags: ['seek'], note: '=1+1' });
     r = await j(`${A}/phrases.csv`);
     ok(r.body.split('\n')[0].endsWith(G.CIPHERS.at(-1).label) && r.body.includes('Harbor Light') && r.body.includes("'=1+1"), 'api: phrases.csv, where a cell never runs as a formula');
     r = await j(`${A}/phrases.md?folder=Coast`);
     const out = (await j(`${A}/phrases.json?tag=seek`)).body;
     ok(r.body.includes('Harbor Light') && !r.body.includes('people seek') && out.phrases.length === 1 && out.phrases[0].values.AQ === 328 && out.ciphers.length === 22, 'api: phrases.md for one collection, phrases.json for one tag');
-    ok(JSON.stringify((await j(`${A}/highlights`, 'PUT', [339, '93', 93, 'x', 1.5])).body) === '[93,339]', 'api: values to light up, whole numbers once each');
-    ok((await j(one, 'DELETE')).status === 200 && (await j(`${A}/trash`)).body[0].id === ph.id && (await j(`${A}/trash/${ph.id}/restore`, 'POST')).body.text === 'Harbor Light' && !(await j(`${A}/trash`)).body.length, 'api: a deleted phrase goes to the trash and comes back');
+    await j(`${A}/phrases`, 'POST', { text: 'a <b> in it', note: '＝2+2' });
+    const list = (await j(`${A}/phrases`)).body.phrases, ids = ['people seek to seek', 'a <b> in it'].map((t) => list.find((p) => p.text === t).id), these = async (ext, how = ids) => (await j(`${A}/phrases.${ext}`, 'POST', { ids: how })).body;
+    ok((await these('json')).phrases.map((p) => p.text).join('|') === 'people seek to seek|a <b> in it' && (await these('json', [...ids, 'ph-gone12345'].reverse())).phrases.map((p) => p.text).join('|') === 'a <b> in it|people seek to seek' && (await these('json')).scope === '2 of 3'
+      && (await these('md')).includes('## a \\<b> in it') && (await these('csv')).includes("'＝2+2") && (await j(`${A}/phrases.md`, 'POST', { ids: 'x' })).status === 400, 'api: an export of the phrases asked for, in that order; a < stays a <, and no cell runs as a formula');
+    ok((await j(`${A}/phrases.json?folder=`)).body.phrases.length === 2 && (await j(`${A}/phrases.json?folder=Inbox`)).body.phrases.length === 0, 'api: ?folder= with nothing is what’s in no collection, and Inbox is a name like any other');
+    await j(`${A}/phrases/${ids[1]}`, 'DELETE');
+    const light = (body) => j(`${A}/highlights`, 'PATCH', body);
+    await light({ add: [339, 93, 93] });
+    ok(JSON.stringify((await light({ add: [418], remove: [93] })).body) === '[339,418]' && (await light({ add: ['5'] })).status === 400 && (await light({ add: [1.5] })).status === 400 && /room for 200/.test((await light({ add: Array.from({ length: 200 }, (_, i) => i) })).body.error)
+      && JSON.stringify((await j(`${A}/highlights`)).body) === '[339,418]', 'api: values to light up, added and taken off one by one, 200 at most');
+    ok((await j(one, 'DELETE')).status === 200 && (await j(`${A}/trash`)).body[0].id === ph.id && (await j(`${A}/trash/${ph.id}/restore`, 'POST')).body.text === 'Harbor Light' && (await j(`${A}/trash`)).body.length === 1, 'api: a deleted phrase goes to the trash and comes back');
     const all = (await j(`${A}/phrases.json`)).body, more = { ...all, phrases: [...all.phrases, { text: 'Lantern', folder: 'Time', tags: ['weather'] }, { text: '' }, 7] };
     r = await j(`${A}/import`, 'POST', { data: more, dryRun: true });
     ok(r.body.created.length === 1 && r.body.skipped.length === 2 && r.body.errors.length === 2 && (await j(`${A}/phrases`)).body.phrases.length === 2, 'api: an import tried first counts, and saves nothing');
@@ -471,13 +513,19 @@ const VAULT = join(QA, 'My Vault');
     await add('Țărm și lună.txt', Buffer.from('Luna plină peste țărm.')); await add('broken.pdf', Buffer.from('not a pdf'));
     r = await j(`${LIB}/folders`, 'POST', { path: `${VAULT}/` });
     ok(r.status === 201 && r.body.name === 'My Vault' && r.body.id === 'my-vault' && (await j(`${LIB}/folders`, 'POST', { path: VAULT })).status === 409 && /inside My Vault/.test((await j(`${LIB}/folders`, 'POST', { path: join(VAULT, 'Dreams') })).body.error)
-      && /inside that folder/.test((await j(`${LIB}/folders`, 'POST', { path: QA })).body.error) && (await j(`${LIB}/folders`, 'POST', { path: '~' })).status === 400, 'books & notes: a folder by its path, once; one inside it or around it is refused');
+      && /inside that folder/.test((await j(`${LIB}/folders`, 'POST', { path: QA })).body.error) && (await j(`${LIB}/folders`, 'POST', { path: '~' })).status === 400
+      && (!existsSync(join(QA, 'MY VAULT')) || (await j(`${LIB}/folders`, 'POST', { path: join(QA, 'MY VAULT') })).status === 409), 'books & notes: a folder by its path, once, however it is spelled; one inside it or around it is refused');
     const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
     const snapshot = () => walk(VAULT).sort().map((f) => `${f} ${statSync(f).mtimeMs} ${statSync(f).size}`).join(), untouched = snapshot();
     let s = await read();
     ok(s.files.map((x) => (x.why ? `${x.file}: ${x.why}` : `${x.title} ${x.chapters}`)).join('|').startsWith('Two Lanterns 3|The Salt Garden & Other Tides 2|broken.pdf: ') && s.files[3].title === 'Țărm și lună' && s.folders[0].books.length === 3 && s.folders[0].books[0].files === 3 && s.stopped === null, 'books & notes: everything added is read, and a broken file says why');
     r = await j(`${A}/search?q=${enc('bell under')}`);
     ok(r.body.results.some((x) => x.ref === 'My Vault · Dreams/The Tower at Noon') && (await j(`${A}/search?q=marea&shelf=files`)).body.results[0].book.chapter === '2. Grădina de sare' && (await j(`${A}/sources`)).body.find((x) => x.kind === 'library').shelves.map((x) => x.name).join() === 'Your files,My Vault', 'books & notes: and the search finds it, with its book and chapter');
+    const sources = join(QA, 'gematria/sources.json'), good = readFileSync(sources);
+    writeFileSync(sources, '{ oops');
+    r = await j(LIB);
+    writeFileSync(sources, good);
+    ok(r.status === 500 && /sources\.json is damaged .*starts a new one/.test(r.body.error) && (await j(LIB)).status === 200, 'books & notes: a damaged list of folders says which file it is and what to do');
     put('My Vault/Dreams/new one.md', 'A lantern nobody lit.');
     r = await j(`${LIB}/read`, 'POST');
     s = await read();

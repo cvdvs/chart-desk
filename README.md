@@ -70,11 +70,14 @@ caveat rather than pretending precision.
 The Calculator works offline with a free dictionary: the 1934 Webster's word list and
 Wiktionary's meanings. Add your own PDFs, EPUBs, Markdown or text files, or point it at a
 folder such as an Obsidian vault, and it searches those too: every hit names the book and
-the chapter or page.
+the chapter or page. It reads for phrases, up to eight words between two punctuation marks,
+and leaves out longer runs of words, so it isn't a full-text search.
 
 What you add stays on your computer. The app reads a folder where it is and never writes to
 it, and git ignores your files and the index built from them. A Mac reads PDFs with what it
-already has; on Windows and Linux, install `pdftotext` first (it comes with Poppler).
+already has. On Linux, install the package `poppler-utils` first; on Windows, get
+[Poppler](https://github.com/oschwartz10612/poppler-windows/releases) and add its
+`Library\bin` folder to your PATH.
 
 Scanned books have no text to read until they go through OCR.
 [obsidian-bookshelf](https://github.com/cvdvs/obsidian-bookshelf) turns ebooks and scans into

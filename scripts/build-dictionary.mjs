@@ -12,7 +12,7 @@
 // whole folder in one move, so the server never reads half a build, and it picks
 // them up by itself. Proper names are left out.
 // ============================================================
-import { createReadStream, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSync, renameSync, realpathSync } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSync, renameSync, realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createGunzip } from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
@@ -32,29 +32,36 @@ export async function build({ source, words = readWordList(), quiet = false }) {
   const pos = Array.from({ length: words.length }, () => new Set());
   const defs = new Map();   // word → [[code, gloss], …]
   const hash = createHash('sha256');
-  const file = createReadStream(source);
+  const file = createReadStream(source), unzipped = file.pipe(createGunzip());
   file.on('data', (b) => hash.update(b));
-  let lines = 0;
-  const rl = createInterface({ input: file.pipe(createGunzip()), crlfDelay: Infinity });
-  for await (const line of rl) {
-    lines++;
-    if (!quiet && lines % 250000 === 0) process.stdout.write(`  ${lines.toLocaleString('en-US')} entries read\r`);
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    const code = CODE[e.pos];
-    if (!code || e.lang_code !== 'en') continue;
-    const w = String(e.word ?? '').trim().toLowerCase();
-    const at = index.get(w);
-    if (at === undefined) continue;
-    pos[at].add(code);
-    const list = defs.get(w) ?? [];
-    for (const s of e.senses ?? []) {
-      if (list.length >= MAX_DEFS) break;
-      const g = s.glosses?.[0];
-      if (!g || (s.tags ?? []).includes('obsolete') && list.length) continue;
-      list.push([code, clip(g)]);
+  let lines = 0, broken = null;
+  const rl = createInterface({ input: unzipped, crlfDelay: Infinity });
+  for (const stream of [file, unzipped]) stream.on('error', (e) => { broken ??= e; rl.close(); });
+  try {
+    for await (const line of rl) {
+      lines++;
+      if (!quiet && lines % 250000 === 0) process.stdout.write(`  ${lines.toLocaleString('en-US')} entries read\r`);
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      const code = CODE[e.pos];
+      if (!code || e.lang_code !== 'en') continue;
+      const w = String(e.word ?? '').trim().toLowerCase();
+      const at = index.get(w);
+      if (at === undefined) continue;
+      pos[at].add(code);
+      const list = defs.get(w) ?? [];
+      for (const s of e.senses ?? []) {
+        if (list.length >= MAX_DEFS) break;
+        const g = s.glosses?.[0];
+        if (!g || (s.tags ?? []).includes('obsolete') && list.length) continue;
+        list.push([code, clip(g)]);
+      }
+      if (list.length) defs.set(w, list);
     }
-    if (list.length) defs.set(w, list);
+  } catch (e) { broken ??= e; }
+  if (broken) {
+    throw new Error(broken.code === 'Z_BUF_ERROR' ? 'The download is cut short. Get it again.'
+      : /^Z_/.test(broken.code) ? 'This isn’t the .jsonl.gz file from kaikki.org, or it’s damaged.' : `It can’t be read: ${broken.message}`);
   }
   const files = new Map();
   files.set('pos.txt', pos.map((s) => [...s].sort((a, b) => POS_ORDER.indexOf(a) - POS_ORDER.indexOf(b)).join('')).join('\n') + '\n');
@@ -82,8 +89,12 @@ export async function build({ source, words = readWordList(), quiet = false }) {
   return { files, info };
 }
 
-/** Put a build in place of `dir` in one move; the word list and the README stay the ones that are there */
+/** Put a build in place of `dir` in one move; the word list and the README stay the ones that are there. One with far fewer meanings than are there is refused */
 export function install(files, dir = DICT_DIR) {
+  let had = 0;
+  try { had = JSON.parse(readFileSync(join(dir, 'built.json'), 'utf8')).defined ?? 0; } catch { /* the first build here */ }
+  const { defined } = JSON.parse(files.get('built.json')), n = (x) => x.toLocaleString('en-US');
+  if (!defined || defined < had / 2) throw new Error(`It gives ${defined ? `only ${n(defined)} words` : 'no word'} a meaning${had ? `, and the dictionary here has ${n(had)}` : ''}. Is it the English dictionary from kaikki.org?`);
   const tag = randomBytes(3).toString('hex'), tmp = `${dir}.new-${tag}`, old = `${dir}.old-${tag}`;
   mkdirSync(join(tmp, 'defs'), { recursive: true });
   for (const [rel, text] of files) writeFileSync(join(tmp, rel), text);
@@ -100,8 +111,8 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     process.exit(1);
   }
   const t0 = Date.now();
-  const { files, info } = await build({ source });
-  install(files);
+  let info;
+  try { const made = await build({ source }); info = made.info; install(made.files); } catch (e) { console.error(`Nothing was changed. ${e.message}`); process.exit(1); }
   const n = (x) => x.toLocaleString('en-US');
   console.log(`${n(info.entriesRead)} entries read; ${n(info.tagged)} of ${n(info.words)} words have a part of speech, ${n(info.defined)} a meaning (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }

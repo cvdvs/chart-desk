@@ -20,6 +20,7 @@ which lord counts for Scorpio and Aquarius when one of the two is at home (p. 44
 Chara Dasha dates before, look them up again.
 
 Smaller things: every date field takes 1800 to 2399, small gray text is easier to read in both
-themes, and the PDF export says so when its font lacks some of the letters.
+themes, a selection dragged out of a dialog no longer closes it, and the PDF export says so when
+its font lacks some of the letters.
 
 Your people and their files need no conversion.

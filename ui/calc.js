@@ -12,7 +12,7 @@
 //
 // Cipher math: ui/gematria.js (shared with the server and the tests).
 // ============================================================
-import { CIPHERS, ZONES, cipherOf, calculate, valueOf, wordValues, plexenomy, digitChain, isRepdigit, readSearch, letterChart, numberFacts, plain } from './gematria.js';
+import { CIPHERS, ZONES, cipherOf, calculate, valueOf, wordValues, plexenomy, digitChain, isRepdigit, readSearch, letterChart, numberFacts, plain, whole } from './gematria.js';
 
 const LABEL = Object.fromEntries(CIPHERS.map((c) => [c.key, c.label]));
 // the shaped ciphers carry a mark: ● primes, ■ squares, ▲ trigonal
@@ -158,8 +158,8 @@ export async function mountCalc(main, deps) {
       add.push(`_${[p.folder ? `collection ${p.folder}` : null, p.tags.length ? `tags ${p.tags.join(', ')}` : null, src ? `source ${src}` : null, `found ${String(p.found).slice(0, 10)}`].filter(Boolean).join(' · ')}_`, '');
       if (p.source.sentence) add.push(`> ${p.source.sentence.replace(/\n/g, '\n> ')}`, '');
     }
-    const at = md.indexOf('| Cipher |');
-    return at < 0 ? [md, ...add].join('\n') : md.slice(0, at) + add.join('\n') + md.slice(at);
+    const at = md.indexOf('| Cipher |'), more = add.map((line) => `${line.replace(/</g, '\\<')}\n`).join('');   // a < typed in a note is a <, not the start of a tag
+    return at < 0 ? `${md}\n${more}` : md.slice(0, at) + more + md.slice(at);
   }
   const copyNow = (text) => (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard')))
     .then(() => { toast('Copied'); return true; }, () => { toast('Couldn’t copy here'); return false; });
@@ -211,12 +211,12 @@ export async function mountCalc(main, deps) {
       if (p && !onlyStarred(p)) { phraseModal({ existing: p }); return; }
       busy = true; show(!p);
       try {
-        if (p) await api(`/api/gematria/phrases/${p.id}`, { method: 'DELETE' });
+        if (p) await api(`/api/gematria/phrases/${p.id}?base=${encodeURIComponent(p.edited)}`, { method: 'DELETE' });
         const kept = p ? null : await api('/api/gematria/phrases', { method: 'POST', headers: JSON_H, body: JSON.stringify({ text, source, folder: STARRED }) });
         S.saved = p ? S.saved.filter((x) => x.id !== p.id) : [kept, ...S.saved];
         reindex();
         toast(p ? `Out of ${STARRED}` : `In ${STARRED}`);
-      } catch (e) { toast(e.message); await reload().catch(() => {}); }   // changed on another device meanwhile, say
+      } catch (e) { toast(p ? `${e.message} It stays saved.` : e.message, 4000); await reload().catch(() => {}); }   // a note added in another window meanwhile, say
       busy = false;
       refresh();
     });
@@ -224,9 +224,27 @@ export async function mountCalc(main, deps) {
   }
 
   // ————— shared: the save / edit dialog —————
-  function phraseModal({ text = '', existing = null, preset = {} } = {}) {
+  // A phrase's fields, side by side with another version of it: a field changed on one side only is taken from that
+  // side, tags and long texts changed on both are kept from both, and of a short one the typed value stays, with the
+  // other named in `beside`.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const FIELD_NAME = { text: 'Phrase', folder: 'Collection', title: 'Title', where: 'Where' };
+  function mergeFields(was, mine, theirs) {
+    const both = { ...theirs }, beside = [];
+    for (const k of Object.keys(mine)) {
+      if (same(mine[k], was[k]) || same(mine[k], theirs[k])) continue;
+      if (k === 'tags') both.tags = [...theirs.tags.filter((t) => mine.tags.includes(t) || !was.tags.includes(t)), ...mine.tags.filter((t) => !was.tags.includes(t) && !theirs.tags.includes(t))];
+      else if (same(theirs[k], was[k])) both[k] = mine[k];
+      else if (k === 'note' || k === 'sentence') both[k] = mine[k].includes(theirs[k]) ? mine[k] : theirs[k].includes(mine[k]) ? theirs[k] : `${theirs[k]}\n\n${mine[k]}`;
+      else { both[k] = mine[k]; if (theirs[k] && FIELD_NAME[k]) beside.push(`${FIELD_NAME[k]} “${theirs[k]}”`); }
+    }
+    return { both, beside };
+  }
+  /** typed: { was, now } = the fields of the dialog this one follows (the phrase turned out to be saved already), as it opened and as they were left */
+  function phraseModal({ text = '', existing = null, preset = {}, typed = null } = {}) {
     if (document.querySelector('#modal-root .calc-modal')) return;
     const p = existing ?? {};
+    let base = p.edited;   // the version on screen: the server refuses to write over a newer one
     const sticky = store.get('cd-calc-source', { kind: 'own', title: '', where: '' });
     const src = existing ? p.source : { ...sticky, sentence: '', ...preset.source };
     const textIn = h('input', { type: 'text', value: existing ? p.text : text, spellcheck: 'false' });
@@ -245,11 +263,12 @@ export async function mountCalc(main, deps) {
     newTag.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ',') return;
       e.preventDefault(); e.stopPropagation();
-      const t = newTag.value.trim().replace(/\s+/g, ' ').toLowerCase();
-      newTag.value = '';
-      if (t && !tags.includes(t)) tags.push(t);
-      drawTags(); newTag.focus();
+      addTag(); drawTags(); newTag.focus();
     });
+    const addTag = () => {
+      for (const t of newTag.value.split(',').map((x) => x.trim().replace(/\s+/g, ' ').toLowerCase())) if (t && !tags.includes(t)) tags.push(t);
+      newTag.value = '';
+    };
     drawTags();
     const folders = [...new Set(S.saved.map((x) => x.folder).filter(Boolean))].sort();
     const folderIn = h('input', { type: 'text', value: p.folder ?? preset.folder ?? '', placeholder: 'None', list: 'calc-folders' });
@@ -290,37 +309,71 @@ export async function mountCalc(main, deps) {
     };
     textIn.addEventListener('input', drawCards);
     drawCards();
-    const err = h('p', { class: 'warnnote', hidden: '' });
+    const err = h('p', { class: 'warnnote', role: 'status', hidden: '' });
+    const say = (...what) => { err.hidden = false; fill(err, ...what); err.scrollIntoView({ block: 'nearest' }); };
 
+    const read = () => ({
+      text: textIn.value, note: noteIn.value, tags: [...tags], folder: folderIn.value.trim(), pinned: pinIn.checked, cards: [...cards],
+      kind: kindSel.value, title: titleIn.value, where: whereIn.value, sentence: sentIn.value,
+    });
+    const write = (f) => {
+      textIn.value = f.text; noteIn.value = f.note; folderIn.value = f.folder; pinIn.checked = f.pinned;
+      kindSel.value = f.kind; titleIn.value = f.title; whereIn.value = f.where; sentIn.value = f.sentence;
+      tags = [...f.tags]; cards = [...f.cards];
+      drawTags(); drawLive(); drawCards();
+    };
+    let was = read();
+    const lay = (from, now, over) => {   // what was typed, over the version there is now
+      write(over);
+      const { both, beside } = mergeFields(from, now, (was = read()));
+      write(both);
+      return beside.length ? ` There it had ${beside.join(', ')}.` : '';
+    };
+    const asFields = (x) => ({ text: x.text, note: x.note, tags: x.tags, folder: x.folder, pinned: x.pinned, cards: x.cards ?? [], ...x.source });
+    let busy = false;
     const submit = async () => {
-      const body = {
-        text: textIn.value, note: noteIn.value, tags,
-        folder: folderIn.value.trim(), pinned: pinIn.checked, cards,
-        source: { kind: kindSel.value, title: titleIn.value, where: whereIn.value, sentence: sentIn.value },
-      };
+      if (busy) return;
+      addTag(); drawTags();   // one that was typed and not entered counts too
+      const f = read(), { kind, title, where, sentence, ...rest } = f, body = { ...rest, source: { kind, title, where, sentence } };
+      busy = true;
       try {
-        const saved = existing
-          ? await fetch(`/api/gematria/phrases/${p.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, base: p.edited }) })
-          : await fetch('/api/gematria/phrases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const out = await saved.json();
-        if (saved.status === 409 && out.existing) {
-          err.hidden = false;
-          fill(err, `Already saved as “${out.existing.text}”. `, h('button', { class: 'btn sm', onclick: () => { close(); phraseModal({ existing: out.existing }); } }, 'Open it'));
-          return;
+        const r = await fetch(`/api/gematria/phrases${existing ? `/${p.id}` : ''}`, { method: existing ? 'PATCH' : 'POST', headers: JSON_H, body: JSON.stringify(existing ? { ...body, base } : body) });
+        const out = await r.json().catch(() => ({}));
+        if (r.status === 409 && out.existing) {
+          say(`Already saved as “${out.existing.text}”. `, h('button', { class: 'btn sm', onclick: () => {
+            close();
+            phraseModal({ existing: out.existing, typed: { was, now: { ...read(), text: was.text } } });
+          } }, 'Open it'));
+        } else if (r.status === 409 && out.current) {
+          base = out.current.edited;
+          say(`This phrase was changed in another window too. The fields now hold both versions.${lay(was, f, asFields(out.current))} Look them over and press Save again.`);
+        } else if (r.status === 404 && existing) {
+          existing = null;
+          say('This phrase was deleted in another window. Press Save again to save it as a new one.');
+        } else if (!r.ok) throw new Error(out.error ?? `Chart Desk answered with an error (${r.status}).`);
+        else {
+          if (!existing) store.set('cd-calc-source', { kind, title, where });
+          close();
+          toast(!existing && f.folder ? `Saved to ${f.folder}` : 'Saved');
+          await reload().catch(() => {});
+          refresh();
         }
-        if (!saved.ok) throw new Error(out.error ?? `HTTP ${saved.status}`);
-        if (!existing) store.set('cd-calc-source', { kind: body.source.kind, title: body.source.title, where: body.source.where });
-        close();
-        toast(!existing && body.folder ? `Saved to ${body.folder}` : 'Saved');
-        await reload();
-        refresh();
-      } catch (e) { err.hidden = false; err.textContent = e.message; }
+      } catch (e) { say(e instanceof TypeError ? 'Not saved: Chart Desk isn’t answering. Press Save again in a moment.' : e.message); }
+      busy = false;
+    };
+    // Escape or a press outside is easy to do by accident: with something typed, the first one only says so
+    let asked = null;
+    const leave = () => {
+      const now = JSON.stringify([read(), newTag.value.trim()]);
+      if (now === JSON.stringify([was, '']) || now === asked) { close(); return; }
+      asked = now;
+      say('Not saved yet. ', h('button', { class: 'btn sm', onclick: () => close() }, 'Close without saving'));
     };
     const field = (label, ...kids) => h('div', { class: 'field' }, h('label', {}, label), ...kids);
     // a redrawn bubble takes the focus with it: hand it back to the dialog, so Escape and ⌘S stay the dialog's
     const keepFocus = () => { const d = modal.firstElementChild; if (!d.contains(document.activeElement)) d.focus({ preventScroll: true }); };
-    const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) close(); } },
-      h('div', { class: 'modal calc-modal', tabindex: '-1' },
+    const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) leave(); } },
+      h('div', { class: 'modal calc-modal', role: 'dialog', 'aria-label': existing ? 'Edit phrase' : 'Save phrase', tabindex: '-1' },
         h('h3', {}, existing ? 'Edit phrase' : 'Save phrase'),
         field('Phrase', textIn, live),
         field('Note', noteIn),
@@ -340,12 +393,16 @@ export async function mountCalc(main, deps) {
             h('button', { class: 'btn primary', onclick: submit }, 'Save')))));
     modal.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); submit(); return; }
-      if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); leave(); return; }
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) { e.preventDefault(); submit(); }
     });
     const close = () => modal.remove();
     document.querySelector('#modal-root').append(modal);
     noteIn.focus();
+    if (typed) {
+      const beside = lay(typed.was, typed.now, read());
+      if (!same(read(), was)) say(`It was saved already. What you typed is laid over it.${beside} Press Save to keep it.`);
+    }
   }
 
   const savedLabel = () => `Saved${S.saved.length ? ` · ${fmt(S.saved.length)}` : ''}`;
@@ -382,7 +439,7 @@ export async function mountCalc(main, deps) {
       location.hash = '#/calc/saved';
     } }, label);
 
-    const input = h('input', { type: 'text', class: 'calc-input', value: store.get('cd-calc-phrase', ''), spellcheck: 'false', autocomplete: 'off', placeholder: 'A phrase, values in grid order (73, 108), or AQ=73', 'aria-label': 'Phrase or cipher values' });
+    const input = h('input', { type: 'text', class: 'calc-input', value: store.get('cd-calc-phrase', ''), spellcheck: 'false', autocomplete: 'off', placeholder: 'A phrase, values in grid order (93, 57), or AQ=93', 'aria-label': 'Phrase or cipher values' });
     const goBtn = h('button', { class: 'btn primary calc-go', onclick: () => runSearch() });
     const tgtToggle = h('button', { class: 'calc-tool', onclick: () => { targetsOpen = !targetsOpen; drawTargets(); } });
     const reuseBtn = h('button', { class: 'calc-tool calc-reuse', hidden: '', title: 'Aim at your last targets again', onclick: () => {
@@ -647,11 +704,11 @@ export async function mountCalc(main, deps) {
       const rows = st.targets.map((t, i) => {
         const sel = h('select', { 'aria-label': 'Cipher' }, CIPHERS.map((c) => h('option', { value: c.key }, c.label)));
         sel.value = t.key;
-        sel.addEventListener('change', () => { t.key = sel.value; saveTargets(); changed(); });
+        sel.addEventListener('change', () => { t.key = sel.value; saveTargets(); changed(); targetsBox.querySelectorAll('select')[i]?.focus(); });   // the rows are new ones
         const val = h('input', { type: 'text', inputmode: 'numeric', value: t.value, placeholder: 'Value', 'aria-label': 'Target', class: 'calc-tgt-in' });
         const need = h('span', { class: 'calc-need' });
         const drawNeed = () => {
-          const target = /^-?\d+$/.test(String(t.value).trim()) ? Number(t.value) : null;
+          const target = whole(t.value);
           need.textContent = target === null || !phrase().trim() ? '—' : fmt(target - valueOf(phrase(), t.key));
         };
         drawNeed();
@@ -692,7 +749,7 @@ export async function mountCalc(main, deps) {
     async function fetchResults({ append = false } = {}) {
       const s = st.search;
       const qs = new URLSearchParams({ q: s.q, page: String(s.page), limit: '50' });
-      if (s.targets.length) qs.set('targets', s.targets.map((t) => `${t.key}:${String(t.value).trim()}`).join(','));
+      if (s.targets.length) qs.set('targets', s.targets.map((t) => `${t.key}:${whole(t.value)}`).join(','));
       if (s.letter) qs.set('letter', s.letter);
       if (s.words) qs.set('words', String(s.words));
       if (s.pos) qs.set('pos', s.pos);
@@ -700,17 +757,30 @@ export async function mountCalc(main, deps) {
       if (s.from) qs.set('from', s.from);
       if (s.shelf) qs.set('shelf', s.shelf);
       if (s.book) qs.set('book', s.book);
+      const ask = s.asks = (s.asks ?? 0) + 1, late = () => st.search !== s || s.asks !== ask;   // another search, or another filter, since
+      const top = hitsTop(), atTheme = document.activeElement?.classList.contains('calc-theme-in');
+      const drawn = (at) => { drawResults(at); if (atTheme) results.querySelector('.calc-theme-in').focus(); };
       results.hidden = false;
       if (!append) fill(results, h('p', { class: 'md-note' }, 'Searching…'));
       let r;
       try { r = await api(`/api/gematria/search?${qs}`); }
-      catch (e) { fill(results, h('p', { class: 'warnnote' }, e.message)); return; }
-      if (st.search !== s) return;
+      catch (e) {
+        if (late()) return;
+        const said = e instanceof TypeError ? 'Chart Desk isn’t answering. Try again in a moment.' : e.message;
+        if (!s.hits) { st.theme = ''; fill(results, h('p', { class: 'warnnote' }, said)); return; }
+        s.wrong = { said, theme: s.theme };
+        Object.assign(s, s.shown);   // the results on screen stay, with the filters they were found with
+        drawn(top);
+        return;
+      }
+      if (late()) return;
+      s.wrong = null; st.theme = s.theme ?? '';
+      s.shown = Object.fromEntries(['letter', 'words', 'pos', 'theme', 'from', 'shelf', 'book', 'page'].map((k) => [k, s[k]]));
       if (!s.counts || (!s.from && !s.letter && !s.words && !s.pos)) { s.counts = r.bySource; s.shelves = r.library?.shelves ?? null; }
       if (s.shelf) s.books = r.library?.books ?? [];   // the shelf's books, with what each has
       s.hits = append ? [...(s.hits ?? []), ...r.results] : r.results;
       s.total = r.total; s.hasMore = r.hasMore; s.description = r.description;
-      drawResults(append ? hitsTop() : 0);
+      drawn(append ? hitsTop() : 0);
     }
     const hitsTop = () => results.querySelector('.calc-hits')?.scrollTop ?? 0;   // the list scrolls on its own
     function drawResults(top = 0) {
@@ -762,11 +832,11 @@ export async function mountCalc(main, deps) {
       const foldBtn = h('button', { class: 'btn sm calc-fold-btn', 'aria-expanded': String(!!st.filtersOpen), onclick: () => { st.filtersOpen = !st.filtersOpen; drawResults(hitsTop()); } }, set ? `Filters · ${set} on` : 'Filters');
       const fold = h('div', { class: 'calc-fold' + (st.filtersOpen ? ' open' : '') }, letRow, wRow, posRow);
       // Closest to: a theme sorts the results by how near their meaning is (it stays for the next search)
-      const themeIn = h('input', { type: 'search', class: 'calc-theme-in', value: s.theme ?? '', placeholder: 'A theme, like tropical drinks', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Closest to a theme' });
+      const themeIn = h('input', { type: 'search', class: 'calc-theme-in', value: s.wrong?.theme ?? s.theme ?? '', placeholder: 'A theme, like tropical drinks', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Closest to a theme' });
       const setTheme = () => {
         const v = themeIn.value.trim().replace(/\s+/g, ' ').slice(0, 80);
-        if (v === (s.theme ?? '')) return;
-        s.theme = st.theme = v;
+        if (v === (s.theme ?? '') && !s.wrong) return;
+        s.theme = v;
         refetch();
       };
       themeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); setTheme(); } });
@@ -779,7 +849,7 @@ export async function mountCalc(main, deps) {
           h('h3', { style: 'margin:0' }, s.total ? `${s.title} · ${fmt(s.hits.length)} of ${fmt(s.total)}` : s.title),
           h('button', { class: 'btn sm', onclick: () => { st.search = null; drawResults(); } }, 'Close')),
         h('p', { class: 'calc-plan' }, s.theme ? `${String(s.description ?? '').replace(/[.\s]+$/, '')}. Closest to “${s.theme}” first.` : s.description),
-        themeRow, srcRow, bookRow, foldBtn, fold, list,
+        themeRow, s.wrong ? h('p', { class: 'warnnote', role: 'status' }, s.wrong.said) : null, srcRow, bookRow, foldBtn, fold, list,
         s.hasMore ? h('button', { class: 'btn sm calc-more', onclick: () => { s.page += 1; fetchResults({ append: true }); } }, 'Show 50 more') : null);
       planLine.hidden = true;
       list.scrollTop = top;
@@ -847,22 +917,23 @@ export async function mountCalc(main, deps) {
     function drawHighlights() {
       if (hlBox.hidden) return;
       const add = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'Add a value', class: 'calc-hl-in' });
-      const put = async (list) => {
-        try { S.highlights = await api('/api/gematria/highlights', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(list) }); }
-        catch (e) { toast(e.message); }
+      const change = async (what) => {
+        try { S.highlights = await api('/api/gematria/highlights', { method: 'PATCH', headers: JSON_H, body: JSON.stringify(what) }); }
+        catch (e) { toast(e.message, 4000); return; }
         drawHighlights(); refresh();
       };
       add.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        const n = Number(add.value.trim());
-        if (!Number.isSafeInteger(n)) { toast('A whole number, please'); return; }
-        put([...S.highlights, n]);
+        if (!add.value.trim()) return;
+        const n = whole(add.value);
+        if (n === null) { toast('A whole number, please'); return; }
+        change({ add: [n] });
       });
       fill(hlBox,
         h('div', { class: 'calc-hl-row' },
           S.highlights.map((n) => h('span', { class: 'chip tag calc-hl-chip' }, fmt(n),
-            h('button', { class: 'calc-x', 'aria-label': `Remove ${n}`, onclick: () => put(S.highlights.filter((x) => x !== n)) }, '×'))),
+            h('button', { class: 'calc-x', 'aria-label': `Remove ${n}`, onclick: () => change({ remove: [n] }) }, '×'))),
           add),
         h('p', { class: 'legend', style: 'margin-top:6px' }, 'Your values light up gold on the tiles, the results and the saved list, beside 111, 222 … 9999, which always do.'));
       add.focus();
@@ -872,13 +943,22 @@ export async function mountCalc(main, deps) {
     function addCompare(text = phrase().trim()) {
       if (!text) return;
       if (st.compare.some((x) => normText(x) === normText(text))) { toast('Already in Compare'); return; }
-      st.compare = [...st.compare, text].slice(-40);
-      store.set('cd-calc-compare', st.compare);
-      drawCompare();
+      if (st.compare.length >= 40) { toast('Compare holds 40 phrases. Take one out to make room.', 3000); return; }
+      setCompare([...st.compare, text]);
       toast('Added to Compare');
     }
+    let cleared = [];
+    function setCompare(list) {
+      cleared = list.length ? [] : st.compare;
+      st.compare = list;
+      store.set('cd-calc-compare', list);
+      drawCompare();
+    }
     function drawCompare() {
-      if (!st.compare.length) { fill(compareBox); return; }
+      if (!st.compare.length) {
+        fill(compareBox, cleared.length ? h('button', { class: 'btn sm', onclick: () => setCompare(cleared) }, `Bring back ${cleared.length === 1 ? 'the phrase' : `the ${cleared.length} phrases`} in Compare`) : null);
+        return;
+      }
       const rows = st.compare.map((t) => ({ t, r: calculate(t) }));
       const counts = new Map();
       for (const { r } of rows) for (const c of CIPHERS) counts.set(r.values[c.key], (counts.get(r.values[c.key]) ?? 0) + 1);
@@ -887,7 +967,7 @@ export async function mountCalc(main, deps) {
           h('h3', { style: 'margin:0' }, `Compare · ${rows.length}`),
           h('span', { style: 'display:inline-flex;gap:8px' },
             st.litValue !== null ? h('button', { class: 'btn sm', onclick: () => { st.litValue = null; drawCompare(); } }, `Clear ${fmt(st.litValue)}`) : null,
-            h('button', { class: 'btn sm', onclick: () => { st.compare = []; st.litValue = null; store.set('cd-calc-compare', []); drawCompare(); } }, 'Clear all'))),
+            h('button', { class: 'btn sm', onclick: () => { st.litValue = null; setCompare([]); } }, 'Clear all'))),
         h('div', { class: 'scroll-x calc-compare' },
           h('table', { class: 'data' },
             h('tr', {}, h('th', {}, 'Phrase'), CIPHERS.map((c) => h('th', { class: 'num', title: c.family }, c.label)), h('th')),
@@ -898,7 +978,7 @@ export async function mountCalc(main, deps) {
                 const cls = ['num', st.litValue === v ? 'eq' : '', lit(v) ? 'lit' : '', counts.get(v) > 1 ? 'shared' : ''].filter(Boolean).join(' ');
                 return h('td', { class: cls, onclick: () => { st.litValue = st.litValue === v ? null : v; drawCompare(); }, title: counts.get(v) > 1 ? `${fmt(v)} appears ${counts.get(v)} times here` : '' }, fmt(v));
               }),
-              h('td', {}, h('button', { class: 'calc-x', 'aria-label': 'Remove from Compare', onclick: () => { st.compare = st.compare.filter((x) => x !== t); store.set('cd-calc-compare', st.compare); drawCompare(); } }, '×')))))),
+              h('td', {}, h('button', { class: 'calc-x', 'aria-label': 'Remove from Compare', onclick: () => setCompare(st.compare.filter((x) => x !== t)) }, '×')))))),
         h('p', { class: 'legend' }, 'Click a number to light every equal one, across ciphers. Underlined numbers appear more than once.')));
     }
 
@@ -917,7 +997,7 @@ export async function mountCalc(main, deps) {
     }
     function swapTo(text) {
       if (phrase().trim() && normText(text) !== normText(phrase())) {
-        trail = [...trail, { text: phrase(), targets: st.targets, targetsOpen, focus: st.focus, cards: st.cards, theme: st.theme, search: st.search, hits: hitsTop(), top: scroller.scrollTop }].slice(-20);
+        trail = [...trail, { text: phrase(), targets: st.targets, targetsOpen, focus: st.focus, cards: st.cards, theme: st.theme, search: st.search?.hits ? st.search : null, hits: hitsTop(), top: scroller.scrollTop }].slice(-20);
         startClean();
       }
       input.value = text;
@@ -969,25 +1049,25 @@ export async function mountCalc(main, deps) {
         const t = st.targets[i];
         const need = row.querySelector('.calc-need');
         if (!t || !need) return;
-        const target = /^-?\d+$/.test(String(t.value).trim()) ? Number(t.value) : null;
+        const target = whole(t.value);
         need.textContent = target === null || !phrase().trim() ? '—' : fmt(target - valueOf(phrase(), t.key));
       });
       seg.lastChild.textContent = savedLabel();
     };
 
     // typing over the whole phrase, or clearing it, starts a new one; adding an ending or fixing a word doesn't
-    let whole = false;
-    input.addEventListener('beforeinput', () => { whole = input.value.trim() !== '' && input.selectionStart === 0 && input.selectionEnd === input.value.length; });
+    let replacing = false;
+    input.addEventListener('beforeinput', () => { replacing = input.value.trim() !== '' && input.selectionStart === 0 && input.selectionEnd === input.value.length; });
     input.addEventListener('input', () => {
-      const fresh = whole || !input.value.trim();
-      whole = false;
+      const fresh = replacing || !input.value.trim();
+      replacing = false;
       if (fresh) { trail = []; startClean(); }
       changed({ keepTargets: !fresh });
     });
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
       e.preventDefault();
-      // targets set, or a value query (AQ=73, 73, 108): search; a phrase: add it to Compare
+      // targets set, or a value query (AQ=93, or 93, 57): search; a phrase: add it to Compare
       if (activeTargets().length || readSearch(input.value).mode === 'values') runSearch(); else addCompare();
     });
     onKeys = (e) => {
@@ -1072,11 +1152,11 @@ export async function mountCalc(main, deps) {
         await api(`/api/gematria/phrases/${p.id}`, { method: 'PATCH', headers: JSON_H, body: JSON.stringify(change) });
         await reload(); draw();
         if (note) toast(note);
-      } catch (e) { toast(e.message); }
+      } catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }   // it was deleted in another window, say
     }
     async function remove(p) {
       try { await api(`/api/gematria/phrases/${p.id}`, { method: 'DELETE' }); toast('Moved to the trash'); await reload(); draw(); }
-      catch (e) { toast(e.message); }
+      catch (e) { toast(e.message, 4000); await reload().catch(() => {}); draw(); }
     }
     // a small in-page dialog: the Mac app's window has no prompt()
     function askCollection() {
@@ -1088,10 +1168,8 @@ export async function mountCalc(main, deps) {
           h('div', { class: 'modal calc-modal calc-modal-sm' }, h('h3', {}, 'New collection'), h('div', { class: 'field' }, inp),
             h('div', { class: 'modal-foot' }, h('div', { class: 'right' },
               h('button', { class: 'btn', onclick: () => done(null) }, 'Cancel'), h('button', { class: 'btn primary', onclick: ok }, 'Create')))));
-        inp.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); }
-          if (e.key === 'Escape') { e.stopPropagation(); done(null); }
-        });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });
+        modal.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); done(null); } });
         document.querySelector('#modal-root').append(modal);
         inp.focus();
       });
@@ -1149,8 +1227,9 @@ export async function mountCalc(main, deps) {
     function drawDiscovered() {
       const grid = h('div', { class: 'calc-cards' });
       const more = h('div');
-      const count = h('span', { class: 'calc-count' });
+      const count = h('span', { class: 'calc-count' }), exportLabel = h('span', { class: 'calc-filter-k' });
       const k0 = cardKeys[0] ?? 'aq';
+      let listed = [];   // what the filters leave, in the order shown: this is what Export takes
       const drawCards = () => {
         const q = normText(pref.q);
         const rows = S.saved.filter((p) => {
@@ -1168,6 +1247,8 @@ export async function mountCalc(main, deps) {
           value: (a, b) => a.values[k0] - b.values[k0] || normText(a.text).localeCompare(normText(b.text)),
         };
         rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (by[pref.sort] ?? by.new)(a, b));
+        listed = rows;
+        exportLabel.textContent = rows.length === S.saved.length ? 'Export all' : rows.length > 1 ? `Export these ${fmt(rows.length)}` : rows.length ? 'Export this one' : 'Export';
         count.textContent = rows.length && rows.length !== S.saved.length ? `${fmt(rows.length)} of ${fmt(S.saved.length)}` : '';
         fill(grid, rows.length ? rows.slice(0, shown).map(savedCard)
           : h('p', { class: 'md-note calc-none' }, S.saved.length ? 'No saved phrase matches.' : 'Nothing saved yet. Save a phrase from the calculator, or bring some in with Import.'));
@@ -1191,10 +1272,7 @@ export async function mountCalc(main, deps) {
       }
       fill(body, filters, cardPicker(), grid, more,
         h('div', { class: 'calc-saved-foot' },
-          S.saved.length ? [h('span', { class: 'calc-filter-k' }, 'Export'),
-            h('button', { class: 'btn sm', onclick: () => exportAs('md') }, '.md'),
-            h('button', { class: 'btn sm', onclick: () => exportAs('csv') }, '.csv'),
-            h('button', { class: 'btn sm', onclick: () => exportAs('json') }, '.json')] : null,
+          S.saved.length ? [exportLabel, ['md', 'csv', 'json'].map((ext) => h('button', { class: 'btn sm', onclick: () => exportAs(ext, listed) }, `.${ext}`))] : null,
           h('span', { class: 'calc-tools-gap' }),
           h('button', { class: 'btn sm', title: 'A .json file exported here', onclick: () => fileIn.click() }, 'Import…'), fileIn,
           h('button', { class: 'btn sm', onclick: trashModal }, 'Trash')));
@@ -1257,14 +1335,12 @@ export async function mountCalc(main, deps) {
     }
 
     // ————— export, import, trash —————
-    const exportAs = async (ext) => {
-      const qs = new URLSearchParams();
-      if (pref.folder) qs.set('folder', pref.folder === INBOX ? 'Inbox' : pref.folder);
-      if (pref.tag) qs.set('tag', pref.tag);
+    const exportAs = async (ext, rows) => {
+      if (!rows.length) { toast('No saved phrase matches, so there is nothing to export.', 3000); return; }
       try {
-        const r = await fetch(`/api/gematria/phrases.${ext}?${qs}`);
+        const r = await fetch(`/api/gematria/phrases.${ext}`, { method: 'POST', headers: JSON_H, body: JSON.stringify({ ids: rows.map((p) => p.id) }) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`);
-        downloadText(await r.text(), `saved-phrases-${new Date().toISOString().slice(0, 10)}.${ext}`,
+        downloadText((ext === 'csv' ? '\ufeff' : '') + await r.text(), `saved-phrases-${new Date().toISOString().slice(0, 10)}.${ext}`,
           ext === 'csv' ? 'text/csv' : ext === 'json' ? 'application/json' : 'text/markdown');
         toast('Saved');
       } catch (e) { toast(`Export failed: ${e.message}`); }

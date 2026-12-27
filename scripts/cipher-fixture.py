@@ -25,7 +25,7 @@ PHRASES = [
     "Pack my box with five dozen liquor jugs", "Sphinx of black quartz, judge my vow", "0123456789",
     "Room 101", "7 bridges of Konigsberg", "3.14159", "route 66 & highway 61", "one-two-three", "don't",
     "Ștefan cel Mare", "Țară și pădure", "Café crème, naïve façade.", "Łódź", "Søren Æther", "Straße", "İzmir ışık", "Đorđe œuvre þing",
-    "ψῆφος", "мир", "✦ 🜁 ✦", "a [note] b", "[whole] thing [in] brackets", "open [bracket only",
+    "ψῆφος", "мир", "✦ 🜁 ✦", "\ufb01nal o\ufb03ce \ufb06one", "\uff21\uff31 \uff11\uff12\uff13", "a [note] b", "[whole] thing [in] brackets", "open [bracket only",
     "tab\tand\nnewline", "a very long line " * 20,
 ]
 NUMBERS = [*range(0, 200), 219, 256, 333, 339, 360, 555, 666, 777, 980, 999, 1000, 1024, 1260, 1296, 2026, 4523, 5184, 7919, 9999,
@@ -33,10 +33,11 @@ NUMBERS = [*range(0, 200), 219, 256, 333, 339, 360, 555, 666, 777, 980, 999, 100
 
 
 def fold(text):
-    """Lower case, with every accented letter as its plain one."""
+    """Lower case, with every accented letter as its plain one, joined letters apart and wide ones as plain ones."""
+    text = "".join(unicodedata.normalize("NFKC", ch) if "\ufb00" <= ch <= "\ufb06" or "\uff01" <= ch <= "\uff5e" else ch for ch in text.lower())
     spelled = {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ħ": "h", "ŋ": "n", "ĸ": "k", "ı": "i"}
     out = []
-    for ch in unicodedata.normalize("NFD", text.lower()):
+    for ch in unicodedata.normalize("NFD", text):
         if unicodedata.category(ch) == "Mn":
             continue
         out.append(spelled.get(ch, ch))

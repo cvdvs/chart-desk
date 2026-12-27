@@ -305,7 +305,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   // The timeline must start on the LOCAL civil birth date. It used to be built
   // from the UT instant's calendar fields, so any birth that crosses the UTC
   // boundary shifted all 12 majors and all 144 subs by a day.
-  const sameDay = { date: '1988-03-14', time: '15:05', tz: 'Europe/Bucharest', lat: 44.43, lon: 26.10 };
+  const sameDay = { date: '1988-03-14', time: '15:05', tz: 'Europe/Athens', lat: 37.98, lon: 23.73 };
   const utBefore = { ...sameDay, time: '01:30' };                       // UT = 13 Mar
   const utAfter = { date: '1988-03-14', time: '20:00', tz: 'America/New_York', lat: 40.71, lon: -74.01 }; // UT = 15 Mar
   for (const [label, b] of [['same UT day', sameDay], ['UT day before', utBefore], ['UT day after', utAfter]]) {
@@ -331,7 +331,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   // rolled over (31 Jan + 1 month → "31 Feb" → 3 Mar), every later sub drifted
   // by days and the last ran past the major.
   for (const date of ['1990-01-31', '1993-10-29', '1992-02-29']) {
-    const cd = castAll({ date, time: '12:00', lat: 44.43, lon: 26.10, tz: 'Europe/Bucharest' }).jaimini.charaDasha;
+    const cd = castAll({ date, time: '12:00', lat: 37.98, lon: 23.73, tz: 'Europe/Athens' }).jaimini.charaDasha;
     let bad = null;
     for (const m of cd.majors) {
       const s0 = new Date(m.start);
@@ -634,7 +634,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   //   start precedes birth; the timeline clamps to the birth instant) —
   const { dashasMd } = await import('../lib/md/format.mjs');
   // A tiny Venus balance means the nominal Venus MD starts ~19y before birth.
-  const cClamp = castAll({ date: '1999-05-24', time: '08:15', lat: 44.43, lon: 26.11, tz: 'Europe/Bucharest' });
+  const cClamp = castAll({ date: '1999-05-24', time: '08:15', lat: 37.98, lon: 23.73, tz: 'Europe/Athens' });
   const birthYear = +new Date(cClamp.meta.utc).getUTCFullYear();
   const dmd = dashasMd(cClamp, { name: 'Clamp QA' });
   const dateCells = [...dmd.matchAll(/\| (\d{4})-\d{2}-\d{2} \|/g)].map((m) => +m[1]);

@@ -97,6 +97,7 @@ export function openBooks(box, { h, fill, api, toast, fmt, counted }) {
     h('div', { class: 'card calc-books-add' },
       h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, 'Add your own books and notes')),
       h('p', { class: 'md-note' }, 'Search phrases and Find completions look through what you add here, and every hit names the book and the chapter or page.'),
+      h('p', { class: 'md-note' }, 'What they find is short: up to eight words between two punctuation marks. A longer run of words is left out, so not every word in a book turns up.'),
       h('div', { class: 'calc-books-row' },
         h('button', { class: 'btn primary', onclick: () => fileIn.click() }, 'Add files'), fileIn,
         h('span', { class: 'calc-books-tip' }, 'PDF, EPUB, Markdown or plain text.', h('span', { class: 'calc-key' }, ' You can also drop them anywhere on this page.'))),
@@ -126,8 +127,8 @@ export function openBooks(box, { h, fill, api, toast, fmt, counted }) {
   async function load() {
     const mine = ++asked;
     clearTimeout(timer);
-    let next = null;
-    try { next = await api(LIBRARY); } catch { /* said below, and asked again */ }
+    let next = null, wrong = null;
+    try { next = await api(LIBRARY); } catch (e) { wrong = e; }
     if (mine !== asked || !root.isConnected) return;
     if (next) {
       state = next;
@@ -137,7 +138,8 @@ export function openBooks(box, { h, fill, api, toast, fmt, counted }) {
       if (next.reading || next.waiting) timer = setTimeout(load, POLL_MS);
     } else {
       bar.hidden = false;
-      status.textContent = 'Chart Desk didn’t answer. Trying again…';
+      status.classList.add('bad');
+      status.textContent = wrong instanceof TypeError ? 'Chart Desk didn’t answer. Trying again…' : wrong.message;
       timer = setTimeout(load, RETRY_MS);
     }
   }

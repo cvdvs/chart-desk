@@ -320,7 +320,8 @@ GET /api/gematria/ciphers           the 22 ciphers in grid order: key, name, lab
 GET /api/gematria/zones             the ten numogram zones
 GET /api/gematria/search?q=…        Search phrases. q reads three ways:
                                       river bank         words that start with it (your own sources: containing it)
-                                      339, 204           values in grid order (AQ 339, Ordinal 204); * skips one
+                                      339, 204           values in grid order (AQ 339, Ordinal 204); * skips one.
+                                                         A comma inside a number is fine: 5,637 is one value
                                       AQ=339, NQ=306     values by cipher name, any order
     &targets=aq:555,standard:1000   Find completions instead: q is a starting phrase, and each result is
                                     q + " " + an ending that brings it to EVERY target exactly
@@ -351,13 +352,14 @@ POST /api/gematria/phrases          {text, note, tags, source: {kind, title, whe
                                     source.kind: own, book, notes, web, dream or conversation. folder = its
                                     collection. cards: up to three cipher keys its card shows, in order;
                                     [] = automatic. 409 + existing when the phrase is already saved (any
-                                    case or spacing)
-GET|PATCH|DELETE /api/gematria/phrases/:id   PATCH may send base = the `edited` it started from: 409 when
-                                    the phrase was changed since
-GET  /api/gematria/phrases.md|.csv|.json     exports, optional ?folder= (Inbox = in no collection) &tag=
+                                    case or spacing). Too long is a 400 with the limit, never cut
+GET|PATCH|DELETE /api/gematria/phrases/:id   PATCH may send base = the `edited` it started from, DELETE
+                                    ?base=: 409 + current when the phrase was changed since
+GET  /api/gematria/phrases.md|.csv|.json     exports, optional ?folder= (empty = in no collection) &tag=
+POST /api/gematria/phrases.md|.csv|.json     {ids}: these phrases, in this order
 GET  /api/gematria/trash  ·  POST /api/gematria/trash/:id/restore
-GET|PUT /api/gematria/highlights    values of one's own to light up, a list of whole numbers (repdigits
-                                    111 … 9999 always light)
+GET|PATCH /api/gematria/highlights  values of one's own to light up; PATCH {add: [418], remove: [93]}, whole
+                                    numbers, 200 at most (repdigits 111 … 9999 always light)
 POST /api/gematria/import           {data, dryRun}: data = this app's own .json export
 GET  /api/gematria/library          the added books and notes: files, folders, what was read, why something
                                     wasn't, and `reading` while they are being read
@@ -369,7 +371,9 @@ DELETE /api/gematria/library/files/:name  ·  DELETE /api/gematria/library/folde
                                     take a source out: a file moves to data/library/taken out/ (`kept` in the
                                     answer), a folder is left as it is. Ask the person first
 
-Any name works in q and targets: aq, AQ, "nq primes", "Vaxen -". Accented letters count as their plain ones.
+Any name works in q and targets: aq, AQ, "nq primes", "Vaxen -". Accented letters count as their plain ones,
+and a search finds words with or without their accents. Books and notes are read as phrases, 1 to 8 words between
+two punctuation marks: longer runs of words are left out, so finding nothing doesn't mean a word isn't in a book.
 Saved phrases live in data/gematria/, copies of added files in data/library/. Nothing is sent anywhere.
 The dictionary is Webster's 1934 word list and English Wiktionary (CC BY-SA 4.0): data/dictionary/README.md.
 
