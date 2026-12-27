@@ -268,7 +268,7 @@ function downloadIcon() {
 /**
  * Per-category export popup. The same three shapes as the dashboard card
  * (archive · research .md · research .csv) but scoped to one section, opened
- * straight from its sidebar header so she never has to leave the list. Shares
+ * straight from its sidebar header so nobody has to leave the list. Shares
  * the section-pick with the dashboard card via the same localStorage key.
  */
 function categoryExportModal(catKey, catLabel, count) {
@@ -401,7 +401,7 @@ async function importModal() {
     ...cats.map((c) => h('option', { value: c.key }, c.label)));
   const tagsI = h('input', { type: 'text', placeholder: 'e.g. scraped (optional)' });
   const updateChk = h('input', { type: 'checkbox' });
-  const ta = h('textarea', { rows: '9', placeholder: 'Paste your list here…\n| Name | Date | Time | Place | Category | Tags |\n|---|---|---|---|---|---|\n| … | 1990-06-15 | 14:30 | Bucharest, Romania | Research | scraped |', style: 'width:100%;font-family:var(--mono);font-size:12px;line-height:1.5' });
+  const ta = h('textarea', { rows: '9', placeholder: 'Paste your list here…\n| Name | Date | Time | Place | Category | Tags |\n|---|---|---|---|---|---|\n| … | 1990-06-15 | 14:30 | Lisbon, Portugal | Research | scraped |', style: 'width:100%;font-family:var(--mono);font-size:12px;line-height:1.5' });
   const result = h('div', { class: 'import-result' });
 
   const bodyFor = (dryRun) => JSON.stringify({
@@ -2678,7 +2678,7 @@ function dateField(initial = '') {
   // maxlength BEFORE the input event fires, so pasting "1990-05-12" into the day
   // box left "19" — and the two-character auto-advance below then moved focus off
   // the box that had just lost the rest. You got 1990-05-19: a real date, wrong
-  // day, nothing to flag. Order is day-first (DD.MM.YYYY, the Romanian form)
+  // day, nothing to flag. Order is day-first (DD.MM.YYYY)
   // except for the unambiguous ISO YYYY-MM-DD.
   let pasting = false;
   const WHOLE_DATE = [
@@ -2770,13 +2770,13 @@ async function personModal(existing = null) {
   // manual coordinates — for places under the index's population cut
   const manLat = h('input', { type: 'text', inputmode: 'decimal', placeholder: '40.7128', style: 'width:90px' });
   const manLon = h('input', { type: 'text', inputmode: 'decimal', placeholder: '-74.0060', style: 'width:90px' });
-  const manTz = h('input', { type: 'text', placeholder: 'Europe/Bucharest', style: 'flex:1;min-width:120px' });
+  const manTz = h('input', { type: 'text', placeholder: 'America/New_York', style: 'flex:1;min-width:120px' });
   const manRow = h('div', { style: 'display:none;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center' }, manLat, manLon, manTz,
     h('button', {
       class: 'btn sm', onclick: () => {
         const lat = Number(manLat.value), lon = Number(manLon.value), tz = manTz.value.trim();
         if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { toast('Latitude/longitude out of range'); return; }
-        try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { toast('Unknown time zone — use an IANA name like Europe/Bucharest'); return; }
+        try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { toast('Unknown time zone — use an IANA name like America/New_York'); return; }
         st.lat = lat; st.lon = lon; st.tz = tz;
         st.place = cityInput.value.trim() || `${lat}, ${lon}`;
         cityOk.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} · ${tz} (manual)`;

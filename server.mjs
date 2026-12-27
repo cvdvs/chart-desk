@@ -179,7 +179,7 @@ function birthFromQuery(q) {
  * placement terms. Returns the cast rows plus a human-readable scope line that
  * goes into the export header, so an archive always says what it is.
  * A profile that fails to cast is skipped, never fatal — one broken record must
- * not deny her the other sixteen.
+ * not take the others down with it.
  */
 function selectCohort(q) {
   const category = q.get('category') || null;
@@ -196,7 +196,7 @@ function selectCohort(q) {
   const skipped = [];
   for (const profile of profiles) {
     let cast;
-    // Failing soft is right — one broken record must not deny her the rest —
+    // Failing soft is right — one broken record must not take the rest down —
     // but a silent drop makes an export quietly undercount the cohort. Collect
     // the skipped so the header can name them rather than hiding them.
     try { cast = cachedCast(profile.birth); } catch (e) { skipped.push({ name: profile.name, reason: e.message }); continue; }

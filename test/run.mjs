@@ -633,7 +633,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   // — dasha exports never print a pre-birth date (the first mahadasha's nominal
   //   start precedes birth; the timeline clamps to the birth instant) —
   const { dashasMd } = await import('../lib/md/format.mjs');
-  // Roberta-like: a tiny Venus balance means the nominal Venus MD starts ~19y before birth.
+  // A tiny Venus balance means the nominal Venus MD starts ~19y before birth.
   const cClamp = castAll({ date: '1999-05-24', time: '08:15', lat: 44.43, lon: 26.11, tz: 'Europe/Bucharest' });
   const birthYear = +new Date(cClamp.meta.utc).getUTCFullYear();
   const dmd = dashasMd(cClamp, { name: 'Clamp QA' });
@@ -1650,7 +1650,7 @@ await new Promise((resolve) => {
       ok(r.status === 400, 'api: bad input 400s');
 
       // ————— the browser boundary (audit 2026-08-11) —————
-      // Every one of these was exploitable from any web page she visited.
+      // Every one of these was exploitable from any web page open in the same browser.
       const raw = (p, o) => fetch(base + p, o);
       let h = await raw('/api/profiles');
       ok(h.headers.get('access-control-allow-origin') === null,

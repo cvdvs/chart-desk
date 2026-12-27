@@ -317,7 +317,7 @@ static NSString *const kThemeBridge =
 // target="_blank" and window.open (the /llms.txt link, the export "Open"
 // previews): open in the real browser instead of replacing the SPA in this
 // window — which has no visible Back button and trapped the user with no way
-// back. The main window stays on the app; the link opens in her default browser
+// back. The main window stays on the app; the link opens in the default browser
 // (localhost is reachable there too).
 - (WKWebView *)webView:(WKWebView *)w
     createWebViewWithConfiguration:(WKWebViewConfiguration *)cfg
