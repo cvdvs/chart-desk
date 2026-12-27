@@ -197,6 +197,26 @@ function close(a, b, tolArcmin, label) {
   ok(cd.majors.length === 24, `chara: two full cycles of twelve signs (${cd.majors.length})`);
   ok(cd.majors.every((m) => m.subs.length === 12), 'chara: every major carries twelve sub-periods');
   ok(!!cd.current.major?.signName && !!cd.current.sub?.signName, 'chara: a current major + sub resolve for today');
+  // K.N. Rao's printed table (Predicting through Jaimini's Chara Dasha, ch. 4,
+  // pp. 36–37), typed from the page. The direction goes by the 9th sign from the
+  // major, as the order of the majors does from the lagna (p. 33), never by the
+  // way the major's years are counted, which used to run eight signs backwards.
+  const RAO_SUBS = {
+    Aries: 'Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces Aries',
+    Taurus: 'Aries Pisces Aquarius Capricorn Sagittarius Scorpio Libra Virgo Leo Cancer Gemini Taurus',
+    Gemini: 'Taurus Aries Pisces Aquarius Capricorn Sagittarius Scorpio Libra Virgo Leo Cancer Gemini',
+    Cancer: 'Gemini Taurus Aries Pisces Aquarius Capricorn Sagittarius Scorpio Libra Virgo Leo Cancer',
+    Leo: 'Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces Aries Taurus Gemini Cancer Leo',
+    Virgo: 'Libra Scorpio Sagittarius Capricorn Aquarius Pisces Aries Taurus Gemini Cancer Leo Virgo',
+    Libra: 'Scorpio Sagittarius Capricorn Aquarius Pisces Aries Taurus Gemini Cancer Leo Virgo Libra',
+    Scorpio: 'Libra Virgo Leo Cancer Gemini Taurus Aries Pisces Aquarius Capricorn Sagittarius Scorpio',
+    Sagittarius: 'Scorpio Libra Virgo Leo Cancer Gemini Taurus Aries Pisces Aquarius Capricorn Sagittarius',
+    Capricorn: 'Sagittarius Scorpio Libra Virgo Leo Cancer Gemini Taurus Aries Pisces Aquarius Capricorn',
+    Aquarius: 'Pisces Aries Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius',
+    Pisces: 'Aries Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces',
+  };
+  const offBook = cd.majors.filter((m) => m.subs.map((s) => s.signName).join(' ') !== RAO_SUBS[m.signName]).map((m) => m.signName);
+  ok(!offBook.length, `chara: the sub-periods run in Rao's printed order, all twelve signs${offBook.length ? ` (not ${[...new Set(offBook)].join(', ')})` : ''}`);
   ok(c.jaimini.strength.bodies.every((b) => typeof b.dignity?.state === 'string'), 'strength: every body carries a dignity state');
   ok(c.jaimini.rashiDrishti.length === 12 && c.jaimini.rashiDrishti[0].aspects.length === 3, 'jaimini: rashi drishti grid (12 signs × 3 aspects)');
 }
@@ -324,6 +344,31 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
       if (bad) break;
     }
     ok(!bad, `chara: subs counted from the major's start, day clamped (born ${date}${bad ? ` — ${bad}` : ''})`);
+  }
+
+  // Scorpio (Mars, Ketu) and Aquarius (Saturn, Rahu) have two lords. Rao, p. 44:
+  // with one at home and the other away, the one at home is ignored and the years
+  // are counted to the other; with both at home they are 12. The engine used to
+  // give 12 for one at home. The chart is his Model Horoscope Two (p. 31), with
+  // Rahu in Aquarius and Saturn in Virgo, and the years are his table's
+  // (pp. 42–43). His Scorpio, 9, is left out: both its lords are away, and there he
+  // asks first which of them has company, which the engine doesn't (it takes the
+  // higher degree and reports the other).
+  {
+    const MODEL_TWO = { sun: [3, 7 + 23 / 60], moon: [11, 19 + 32 / 60], mars: [2, 20 + 22 / 60], mercury: [4, 2 + 24 / 60], jupiter: [11, 20 + 47 / 60], venus: [4, 18 + 33 / 60], saturn: [5, 4 + 50 / 60], rahu: [10, 17 + 33 / 60], ketu: [4, 17 + 33 / 60] };
+    const yearsOf = (moved) => {
+      const seat = Object.fromEntries(Object.entries({ ...MODEL_TWO, ...moved }).map(([body, [sign, degInSign]]) => [body, { body, sign, degInSign }]));
+      const { rahu, ketu, ...planets } = seat;
+      const { majors } = charaDasha({ ascSign: 5, planets: Object.values(planets), nodes: { rahu, ketu } }, { year: 1951, month: 7, day: 24 });
+      return Object.fromEntries(majors.slice(0, 12).map((m) => [m.signName, m.years]));
+    };
+    const { Scorpio, ...got } = yearsOf({});
+    const book = { Virgo: 1, Libra: 10, Sagittarius: 3, Capricorn: 4, Aquarius: 5, Pisces: 12, Aries: 2, Taurus: 3, Gemini: 2, Cancer: 4, Leo: 1 };
+    ok(JSON.stringify(got) === JSON.stringify(book), `chara: Rao's Model Horoscope Two has the years he prints, Rahu at home in Aquarius ignored (${JSON.stringify(got)})`);
+    const marsHome = yearsOf({ mars: [7, 20] }).Scorpio, ketuHome = yearsOf({ ketu: [7, 5], rahu: [1, 5] }).Scorpio, bothHome = yearsOf({ mars: [7, 20], ketu: [7, 5], rahu: [1, 5] }).Scorpio;
+    ok(marsHome === 9 && ketuHome === 7 && bothHome === 12, `chara: Scorpio counts to the lord that is away, 12 with both at home (${marsHome}, ${ketuHome}, ${bothHome})`);
+    const satHome = yearsOf({ saturn: [10, 4], rahu: [5, 5], ketu: [11, 5] }).Aquarius, bothAqu = yearsOf({ saturn: [10, 4] }).Aquarius;
+    ok(satHome === 5 && bothAqu === 12, `chara: Aquarius the same, with Saturn and Rahu (${satHome}, ${bothAqu})`);
   }
 
   // Slug validation lives at the write, not at the route — POST used to take
