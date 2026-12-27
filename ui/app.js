@@ -1597,7 +1597,7 @@ function tabDashas(pane, cast) {
   );
 
   pane.replaceChildren(
-    h('div', { class: 'card', style: 'max-width:760px' },
+    h('div', { class: 'card scroll-x', style: 'max-width:760px' },
       h('div', { class: 'bulk-head' },
         h('h3', { style: 'margin:0' }, `Vimshottari — balance ${vc.dashaBalance.lord} ${vc.dashaBalance.years.toFixed(2)}y (Moon in ${vc.dashaBalance.nakshatra.name})`),
         exportBar),
