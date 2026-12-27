@@ -4,13 +4,14 @@
   --panel: #ffffff;
   --ink: #1c1b22;
   --ink-2: #55535e;
-  --ink-3: #8b8894;
+  --ink-3: #696672;
   --line: #e4e2df;
   --line-2: #d2d0cc;
   --accent: #4f46b8;
   --accent-soft: #eeedfa;
-  --good: #2e7d4f;
-  --warn: #b3541e;
+  --good: #2b774a;
+  --warn: #ab4f1b;
+  --fill: var(--accent);   /* behind white text */
   --chip: #f1f0ee;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -21,11 +22,14 @@
   --panel: #151c29;
   --ink: #e5e9ef;
   --ink-2: #aab2c0;
-  --ink-3: #778193;
+  --ink-3: #919bac;
   --line: #252d3d;
   --line-2: #313b4c;
   --accent: #8d85e8;
-  --accent-soft: #262b44;
+  --accent-soft: #23283f;
+  --fill: #6b62d6;
+  --good: #5fb886;
+  --warn: #e08550;
   --chip: #1e2735;
   --scroll: #465061;      /* the scrollbar thumb */
   --hd-p: var(--ink);     /* the bodygraph's Personality column, black in light */
@@ -42,6 +46,7 @@
 :where([data-theme="dark"]) :where(input, select, textarea):focus { border-color: var(--accent); }
 
 * { box-sizing: border-box; }
+::placeholder { color: var(--ink-3); opacity: 1; }
 html, body { margin: 0; height: 100%; -webkit-text-size-adjust: 100%; }
 body {
   font-family: var(--sans);
@@ -111,7 +116,7 @@ a:hover { text-decoration: underline; }
   border-radius: 8px; padding: 7px 12px; font-size: 13.5px;
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--fill); border-color: var(--fill); color: #fff; }
 .btn.primary:hover { filter: brightness(1.08); color: #fff; }
 .btn.sm { padding: 4px 9px; font-size: 12.5px; border-radius: 7px; }
 .btn.danger:hover { border-color: #c0392b; color: #c0392b; }
@@ -206,7 +211,7 @@ table.data tr.hl td { background: var(--accent-soft); }
 
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
 .seg button { border: none; background: none; padding: 5px 12px; font-size: 12.5px; color: var(--ink-2); }
-.seg button.on { background: var(--accent); color: #fff; }
+.seg button.on { background: var(--fill); color: #fff; }
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-size: 13.5px; }
 .kv dt { color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; padding-top: 2px; }
@@ -578,7 +583,7 @@ pre.codeblock {
   padding: 4px 11px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2);
 }
 .pill:hover { border-color: var(--accent); color: var(--accent); }
-.pill.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pill.on { background: var(--fill); border-color: var(--fill); color: #fff; }
 .varga-note {
   font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
   text-transform: uppercase; color: var(--ink-3); margin: 10px 0 14px;
@@ -641,7 +646,7 @@ td.hard { color: var(--warn); }
 .jr-tabs { margin: 0 0 14px; }
 .jr-tabs button { white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 .jr-tabage { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
-.jr-tabs button.on .jr-tabage { color: inherit; opacity: .75; }
+.jr-tabs button.on .jr-tabage { color: inherit; }
 .jr-glyph { font-size: 15px; line-height: 1; }
 .jr-mdcard { padding: 18px 20px 8px; }
 .jr-mdhead { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; }
@@ -656,7 +661,7 @@ td.hard { color: var(--warn); }
 .jr-facts dt.strain { color: var(--warn); }
 .jr-now {
   font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
-  color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 6px;
+  color: #fff; background: var(--fill); border-radius: 999px; padding: 2px 6px;
 }
 .jr-mdcard .jr-subhead { margin: 24px 0 8px; }
 .jr-ads { border-top: 1px solid var(--line); margin: 0 -20px; }
@@ -687,9 +692,13 @@ td.hard { color: var(--warn); }
   font: inherit; font-size: 13.5px; line-height: 1.45; padding: 7px 10px; color: var(--ink);
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
-.jr-note::placeholder { color: var(--ink-3); }
 .jr-note:focus { outline: none; border-color: var(--accent); }
 .jr-saved { position: absolute; right: 9px; bottom: 7px; font-family: var(--mono); font-size: 10px; color: var(--good); pointer-events: none; }
+.jr-msg { font-size: 12.5px; line-height: 1.5; color: var(--warn); }
+.jr-msg:not(:empty) { margin: 6px 0 2px; }
+.jr-msg .btn { color: var(--ink); }
+.jr-other { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow: auto; margin: 6px 0 8px; padding: 7px 10px; font-size: 13px; line-height: 1.45; color: var(--ink); background: var(--chip); border-radius: 8px; }
+.jr-looserow + .jr-looserow { margin-top: 16px; }
 .jr-pds { margin: 12px 0 0; }
 .jr-pds > summary { list-style: none; cursor: pointer; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .jr-pds > summary::before { content: '▸ '; }
@@ -705,16 +714,11 @@ td.hard { color: var(--warn); }
 .jr-pd .jr-note { font-size: 13px; min-height: 30px; padding: 5px 9px; }
 
 /* (its own media block after the base rules, so it wins at equal specificity) */
-@media (max-width: 760px) {
-  /* the journal on a phone: a sub-period line wraps to who and tally, then age and dates,
-     then the main card, then the start of the note */
-  .jr-mdcard { padding: 14px 14px 6px; }
-  .jr-bigglyph { font-size: 30px; }
-  .jr-mdtitle { font-size: 18px; }
-  .jr-mdhead .jr-tally { align-self: flex-start; }
-  .jr-ads { margin: 0 -14px; }
+@media (max-width: 920px) {
+  /* the journal in a narrow window or on a phone: a sub-period line wraps to who and tally,
+     then age and dates, then the main card, then the start of the note */
   .jr-ad > summary {
-    padding: 10px 14px; gap: 3px 10px;
+    gap: 3px 10px;
     grid-template-columns: 12px 34px minmax(0, 1fr) auto;
     grid-template-areas: "c w w t" ". a d d" ". k k k" ". s s s";
   }
@@ -726,12 +730,20 @@ td.hard { color: var(--warn); }
   .jr-ad > summary .jr-tally { grid-area: t; }
   .jr-ad > summary .jr-snip { grid-area: s; }
   .jr-ad > summary .jr-snip:empty { display: none; }
-  .jr-adbody { padding: 0 14px 14px 36px; }
   .jr-pd { grid-template-columns: minmax(0, 1fr) auto; padding-left: 10px; }
   .jr-pd .jr-age { grid-column: 2; grid-row: 1; }
   .jr-pd .jr-when, .jr-pd .jr-card { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .jr-mdcard { padding: 14px 14px 6px; }
+  .jr-bigglyph { font-size: 30px; }
+  .jr-mdtitle { font-size: 18px; }
+  .jr-mdhead .jr-tally { align-self: flex-start; }
+  .jr-ads { margin: 0 -14px; }
+  .jr-ad > summary { padding: 10px 14px; }
+  .jr-adbody { padding: 0 14px 14px 36px; }
   .jr-note, .jr-pd .jr-note { font-size: 16px; min-height: 44px; }   /* under 16px iOS zooms the page on focus */
-  .jr-tabs button, .jr-toolbar .btn { min-height: 44px; }
+  .jr-tabs button, .jr-toolbar .btn, .jr-msg .btn, .jr-loose .btn { min-height: 44px; }
   .jr-pds > summary { padding: 15px 0; }
 }
 
@@ -745,7 +757,7 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
   font-family: var(--mono); font-size: 8.5px; text-align: center; color: var(--ink-3);
   background: var(--chip); border-radius: 4px; padding: 4px 0; overflow: hidden; white-space: nowrap;
 }
-.ds-cell.on { background: var(--accent); color: #fff; }
+.ds-cell.on { background: var(--fill); color: #fff; }
 
 /* ————— dashboard ————— */
 .dash-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin: 6px 0 18px; }

@@ -20,12 +20,18 @@ const api = async (path, opts) => {
   if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
   return body;
 };
-const toast = (msg) => {
+// text to save or copy: an error answer throws, so it never ends up inside the file
+const apiText = async (path) => {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`);
+  return r.text();
+};
+const toast = (msg, ms = 1900) => {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(t._t);
-  t._t = setTimeout(() => t.classList.remove('show'), 1900);
+  t._t = setTimeout(() => t.classList.remove('show'), ms);
 };
 
 const PLANET_LABELS = { sun: 'Sun', moon: 'Moon', mercury: 'Mercury', venus: 'Venus', mars: 'Mars', jupiter: 'Jupiter', saturn: 'Saturn', uranus: 'Uranus', neptune: 'Neptune', pluto: 'Pluto', rahu: 'Rahu', ketu: 'Ketu', asc: 'Ascendant', mc: 'MC' };
@@ -61,9 +67,13 @@ const inYears = (day) => day >= '1800' && day < '2400';
 
 // ————— state —————
 const S = { profiles: [], cats: [], sel: null, tab: 'vedic', cast: null, castSlug: null, mountedSlug: null, paneEl: null, tabsEl: null, filter: '', avatarOpts: null };
+// The browser's storage can be full or switched off. The app then works on without remembering:
+// `keep` says whether the value was kept.
+const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch { return false; } };
 const store = {
   get: (k, fb) => { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } },
-  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  set: (k, v) => keep(k, JSON.stringify(v)),
+  drop: (k) => keep(k, null),
 };
 
 // ————— avatar —————
@@ -169,7 +179,7 @@ function pngButtons(getSvgEl, base) {
   );
 }
 async function svgElFromUrl(url) {
-  const text = await (await fetch(url)).text();
+  const text = await apiText(url);
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   return doc.documentElement;
 }
@@ -204,7 +214,8 @@ async function exportPDF(mdUrl, imgUrl, filename, headerLines, mdText = null) {
   const W = 595, M = 46;
   let y = M;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-  doc.text(pdfText(headerLines[0]), M, y); y += 20;
+  for (const l of doc.splitTextToSize(pdfText(headerLines[0]), W - 2 * M)) { doc.text(l, M, y); y += 18; }
+  y += 2;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110);
   for (const l of headerLines.slice(1)) { doc.text(pdfText(l), M, y); y += 13; }
   doc.setTextColor(0);
@@ -232,7 +243,7 @@ async function exportPDF(mdUrl, imgUrl, filename, headerLines, mdText = null) {
       doc.addPage(); y = M;
     } catch { /* image is optional — the text still exports */ }
   }
-  const md = mdText ?? await (await fetch(mdUrl)).text();
+  const md = mdText ?? await apiText(mdUrl);
   doc.setFont('courier', 'normal'); doc.setFontSize(7.6);
   for (const rawLine of md.split('\n')) {
     const isH = /^#{1,3} /.test(rawLine);
@@ -245,6 +256,7 @@ async function exportPDF(mdUrl, imgUrl, filename, headerLines, mdText = null) {
     }
   }
   doc.save(filename);
+  if (pdfText(md).split('?').length > md.split('?').length) toast('PDF saved. Its font has no letters for some of the text, so they show as “?”. Save .md keeps them all.', 7000);
 }
 
 // ————— sidebar —————
@@ -446,7 +458,7 @@ async function importModal() {
     } catch (e) { toast(`Import failed: ${e.message}`); }
   }
   const downloadTemplate = async () => {
-    try { downloadText(await (await fetch('/import-template.md')).text(), 'chart-desk-import-template.md', 'text/markdown'); toast('Template saved to Downloads'); }
+    try { downloadText(await apiText('/import-template.md'), 'chart-desk-import-template.md', 'text/markdown'); toast('Template saved to Downloads'); }
     catch { window.open('/import-template.md', '_blank'); }
   };
   // re-preview when the list changes so the count stays honest
@@ -769,18 +781,22 @@ function skyCards() {
   const dayIn = h('input', { type: 'date', min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date to read the sky on' });
   const timeIn = h('input', { type: 'time', 'aria-label': 'Time' });
   const nowBtn = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { S.skyAt = null; load(); } }, 'Now');
-  let pickTimer = 0;
+  let pickTimer = 0;   // running while something typed waits to be read
   const pick = () => {
     clearTimeout(pickTimer);
     pickTimer = setTimeout(() => {
+      pickTimer = 0;
       const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayIn.value);
-      if (!d || +d[1] < 1800 || +d[1] > 2399) return;   // a year still being typed
+      if (!d || +d[1] < 1800 || +d[1] > 2399) { draw(); return; }   // a year still being typed
       const [hh, mm] = /^\d{2}:\d{2}/.test(timeIn.value) ? timeIn.value.split(':').map(Number) : [12, 0];
       S.skyAt = +new Date(+d[1], +d[2] - 1, +d[3], hh, mm);   // local time, as the fields read
       load();
     }, 250);
   };
-  for (const f of [dayIn, timeIn]) { f.addEventListener('input', pick); f.addEventListener('change', pick); }
+  for (const f of [dayIn, timeIn]) {
+    f.addEventListener('input', pick); f.addEventListener('change', pick);
+    f.addEventListener('blur', () => { if (!pickTimer) draw(); });   // a date left half typed goes back to the moment on screen
+  }
   // the heads stay put across redraws, so a field being typed in keeps its focus
   const vTitle = h('h3', {}), vMeta = h('span', { class: 'sky-meta' });
   const tTitle = h('h3', {}), tMeta = h('span', { class: 'sky-meta' });
@@ -809,8 +825,8 @@ function skyCards() {
     tMeta.textContent = at;
     vMeta.title = tMeta.title = live ? 'refreshed every minute' : 'the moment picked above';
     // the fields show the moment on screen, unless one is being typed in
-    if (document.activeElement !== dayIn) dayIn.value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-    if (document.activeElement !== timeIn) timeIn.value = `${two(d.getHours())}:${two(d.getMinutes())}`;
+    if (!pickTimer && document.activeElement !== dayIn) dayIn.value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+    if (!pickTimer && document.activeElement !== timeIn) timeIn.value = `${two(d.getHours())}:${two(d.getMinutes())}`;
     body(vedic, vHead, sky.vedic.map((r) => skyRow(r, 'v', sky, open, draw)));
     body(tropical, tHead, sky.tropical.map((r) => skyRow(r, 't', sky, open, draw)));
   };
@@ -1586,7 +1602,7 @@ function tabDashas(pane, cast) {
         h('div', { style: 'display:flex;flex-wrap:wrap;gap:5px' },
           curM.subs.map((s) => {
             const curS = cd.current.sub && s.signName === cd.current.sub.signName && dt(s.start) === dt(cd.current.sub.start);
-            return h('span', { class: 'chip', style: curS ? 'background:var(--accent);color:#fff' : '' },
+            return h('span', { class: 'chip', style: curS ? 'background:var(--fill);color:#fff' : '' },
               `${s.signName} ${dt(s.start)}`);
           }))) : null,
       cd.majors.some((m) => m.alternative)
@@ -1609,11 +1625,11 @@ function tabDashas(pane, cast) {
   const exportBar = h('div', { style: 'display:flex;gap:6px' },
     h('button', { class: 'btn sm', title: 'Save the full mahadasha + antardasha timeline as Markdown',
       onclick: async () => {
-        try { downloadText(await (await fetch(dashaUrl)).text(), `${dashaFile()}.md`); toast('Saved'); }
+        try { downloadText(await apiText(dashaUrl), `${dashaFile()}.md`); toast('Saved'); }
         catch (e) { toast(`Export failed: ${e.message}`); }
       } }, 'Save .md'),
     h('button', { class: 'btn sm', title: 'Save as PDF',
-      onclick: () => exportPDF(dashaUrl, null, `${dashaFile()}.pdf`, headerLines) }, 'PDF'),
+      onclick: () => exportPDF(dashaUrl, null, `${dashaFile()}.pdf`, headerLines).catch((e) => toast(`PDF failed: ${e.message}`, 4000)) }, 'PDF'),
   );
 
   pane.replaceChildren(
@@ -1948,22 +1964,27 @@ function tabCompat(pane, p, view = 'match') {
       const glyphOf = (lord) => h('span', { class: 'sky-sym', style: `--pc:${PLANET_COLOR[lord.toLowerCase()] ?? 'var(--ink-2)'}` }, PLANET_GLYPH[lord.toLowerCase()] ?? '');
       const person = (x) => h('div', {},
         h('div', { class: 'pd-name' }, x.fullName ?? x.name),
-        x.chain ? h('div', { class: 'pd-chain' }, [x.chain.md.lord, x.chain.ad.lord, x.chain.pd.lord].map((l, i) => [i ? ' / ' : '', glyphOf(l), ' ', l])) : null,
+        x.notYetBorn ? h('div', { class: 'pd-when' }, 'Not born yet') : null,
+        x.chain ? h('div', { class: 'pd-chain' }, [x.chain.md.lord, x.chain.ad.lord, x.chain.pd.lord].map((l, i) => [i ? ' / ' : '', glyphOf(l), ' ', l]))
+          : x.notYetBorn ? null : h('div', { class: 'pd-when' }, 'Past the 120 years the dashas cover'),
         x.chain ? h('div', { class: 'pd-when' }, `${x.chain.ad.lord} sub-period ${nice(x.chain.ad.start)} – ${nice(x.chain.ad.end)}`) : null,
         x.chain ? h('div', { class: 'pd-when' }, `${x.chain.pd.lord} sub-sub-period ${nice(x.chain.pd.start)} – ${nice(x.chain.pd.end)}`) : null,
+        x.chain && x.timeUnknown ? h('div', { class: 'pd-when' }, 'No birth time: these dates can be off by years') : null,
         x.sadeSati ? h('div', { class: 'pd-when' }, `Sade Sati, ${x.sadeSati} phase`) : null);
-      const list = (items) => (items.length ? h('ul', { class: 'pd-list' }, items.map((x) => h('li', {}, x.text))) : h('p', { class: 'dim', style: 'margin:4px 0' }, 'Nothing within orb.'));
+      const quiet = (text) => h('p', { class: 'dim', style: 'margin:4px 0' }, text);
+      const list = (items, x) => (items.length ? h('ul', { class: 'pd-list' }, items.map((i) => h('li', {}, i.text))) : quiet(x.notYetBorn ? 'Not born yet.' : 'Nothing within orb.'));
       const render = (r) => {
         const { a, b } = r.people;
         const near = [...r.eclipses, ...r.stations].sort((x, y) => x.at.localeCompare(y.at));
         return [
           h('div', { class: 'pd-pair' }, person(a), person(b)),
           h('p', { class: 'cross-title' }, 'Where it lands between the two'),
-          r.shared.length ? h('ul', { class: 'pd-list pd-shared' }, r.shared.map((x) => h('li', {}, x.text))) : h('p', { class: 'dim', style: 'margin:4px 0' }, 'Nothing lands where the two charts touch on this date.'),
+          r.shared.length ? h('ul', { class: 'pd-list pd-shared' }, r.shared.map((x) => h('li', {}, x.text)))
+            : quiet(a.notYetBorn || b.notYetBorn ? 'Nothing to read between them yet.' : 'Nothing lands where the two charts touch on this date.'),
           r.links.length ? h('p', { class: 'pd-when', style: 'margin:6px 0 0' }, `Where the charts touch: ${r.links.join('; ')}.`) : null,
           h('div', { class: 'pd-pair' },
-            h('div', {}, h('p', { class: 'cross-title' }, `${a.name} on their own`), list(r.hits.a)),
-            h('div', {}, h('p', { class: 'cross-title' }, `${b.name} on their own`), list(r.hits.b))),
+            h('div', {}, h('p', { class: 'cross-title' }, `${a.name} on their own`), list(r.hits.a, a)),
+            h('div', {}, h('p', { class: 'cross-title' }, `${b.name} on their own`), list(r.hits.b, b))),
           near.length ? [h('p', { class: 'cross-title' }, 'Eclipses and stations near the date'),
             h('ul', { class: 'pd-list' }, near.map((e) => h('li', {}, `${cap(e.label)} · ${a.name} ${ordOr(e.houses.a.fromLagna)} / ${ordOr(e.houses.a.fromMoon)} · ${b.name} ${ordOr(e.houses.b.fromLagna)} / ${ordOr(e.houses.b.fromMoon)}`)))] : null,
           h('details', { class: 'pd-sky' }, h('summary', {}, 'The sky that day'),
@@ -1978,20 +1999,21 @@ function tabCompat(pane, p, view = 'match') {
           legendEl(r.rule),
         ];
       };
-      let seq = 0;
+      let seq = 0, shown = null;   // the day on screen: the field can be empty or half typed when Save is pressed
       const run = async () => {
         const mine = ++seq;
         body.replaceChildren(h('p', { class: 'md-note' }, 'Reading the date…'));
         try {
           const r = await api(`/api/profiles/${p.slug}/compatibility/on?with=${other}&date=${input.value}`);
-          if (mine === seq) body.replaceChildren(h('div', {}, render(r)));
+          if (mine === seq) { shown = r.date; body.replaceChildren(h('div', {}, render(r))); }
         } catch (e) { if (mine === seq) body.replaceChildren(h('p', { class: 'warnnote' }, e.message)); }
       };
       input.addEventListener('change', () => { if (inYears(input.value)) { store.set(memo, input.value); run(); } });
       const todayBtn = h('button', { class: 'btn sm', onclick: () => { store.set(memo, null); input.value = localDay(); run(); } }, 'Today');
       const saveBtn = h('button', {
         class: 'btn sm', onclick: async () => {
-          try { downloadText(await (await fetch(`/api/profiles/${p.slug}/compatibility/on.md?with=${other}&date=${input.value}`)).text(), `${p.slug}-and-${other}-on-${input.value}.md`); toast('Saved to Downloads'); }
+          if (!shown) return;
+          try { downloadText(await apiText(`/api/profiles/${p.slug}/compatibility/on.md?with=${other}&date=${shown}`), `${p.slug}-and-${other}-on-${shown}.md`); toast('Saved to Downloads'); }
           catch (e) { toast('Save failed: ' + e.message); }
         },
       }, 'Save .md');
@@ -2020,7 +2042,7 @@ function tabCompat(pane, p, view = 'match') {
       class: 'btn sm',
       onclick: async () => {
         try {
-          const md = await (await fetch(`/api/profiles/${p.slug}/compatibility.md?with=${other}`)).text();
+          const md = await apiText(`/api/profiles/${p.slug}/compatibility.md?with=${other}`);
           downloadText(md, `${p.slug}-and-${other}-compatibility.md`);
           toast('Saved to Downloads');
         } catch (e) { toast('Save failed: ' + e.message); }
@@ -2247,7 +2269,69 @@ const mdSpan = (text) => {
 // sub-periods. Choices and open rows are remembered per person; on a first
 // visit the running mahadasha, antardasha and pratyantardasha are open.
 const DIGNITY_WORDS = { exalted: 'exalted', mulatrikona: 'mulatrikona', own: 'own sign', friend: 'friend’s sign', enemy: 'enemy’s sign', debilitated: 'debilitated' };
-let journalFlush = null;
+
+// A note being written lives here and in the browser's storage until the server has it, not in
+// its box on the page. So the page can redraw, the app can close and the server can be away for
+// a while, and what was typed is still there and gets saved.
+const unsaved = new Map();        // "river-okafor|Jupiter/Saturn" → { id, slug, key, text, base, … }
+const NOTE = 'cd-note:';
+function keepNote(n) {
+  unsaved.set(n.id, n);
+  n.t = Date.now();
+  n.kept = store.set(NOTE + n.id, { text: n.text, base: n.base, t: n.t });
+}
+function dropNote(n) {
+  clearTimeout(n.timer);
+  unsaved.delete(n.id);
+  if ((store.get(NOTE + n.id, null)?.t ?? 0) <= n.t) store.drop(NOTE + n.id);   // a later one is being written in another window
+}
+const sendSoon = (n, ms) => { clearTimeout(n.timer); n.timer = setTimeout(() => sendNote(n), ms); };
+/** Save one note. One request at a time, since the next one starts from what this one saved. */
+function sendNote(n) {
+  clearTimeout(n.timer);
+  if (n.sending || n.clash) return n.sending;
+  const text = n.text, body = JSON.stringify({ key: n.key, text, base: n.base });
+  n.sending = (async () => {
+    let done = false;
+    n.problem = null;
+    try {
+      // keepalive: the save completes even if the page is closed straight after (browsers allow that up to 64 KB)
+      const r = await fetch(`/api/profiles/${n.slug}/journal/note`, { method: 'POST', keepalive: body.length < 20000, headers: { 'Content-Type': 'application/json' }, body });
+      const a = await r.json().catch(() => ({}));
+      if (r.ok) {
+        n.base = a.at;
+        if (n.period) n.period.noteAt = a.at;
+        done = n.text === text;
+        if (done) dropNote(n); else { keepNote(n); sendSoon(n, 900); }   // more was typed meanwhile
+      } else if (r.status === 409) n.clash = a.current;                 // changed in another window
+      else if (r.status < 500) n.problem = `Not saved: ${String(a.error ?? r.status).replace(/^bad text: /, '')}.`;
+      else throw new Error(a.error);
+    } catch (e) {                                                      // the server is away, or can't write
+      n.problem = `Not saved yet: ${e instanceof TypeError ? 'Chart Desk isn’t answering' : e.message}. ${n.kept ? 'Your words are kept in this browser' : 'Keep this page open'}, and it tries again every few seconds.`;
+      sendSoon(n, 5000);
+    }
+    n.sending = null;
+    n.show?.(done);
+  })();
+  return n.sending;
+}
+/** Take up notes a closed window left in the browser's storage (a window still open saves its own within seconds). */
+function gatherNotes(slug = '', olderThan = 0) {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      const id = k.slice(NOTE.length);
+      if (!k.startsWith(NOTE) || (slug && !id.startsWith(`${slug}|`)) || unsaved.has(id)) continue;
+      const d = store.get(k, null);
+      if (typeof d?.text !== 'string' || Date.now() - d.t < olderThan) continue;
+      const n = { id, slug: id.split('|')[0], key: id.split('|')[1], text: d.text, base: d.base, t: d.t, kept: true };
+      unsaved.set(id, n);
+      sendSoon(n, 900);
+    }
+  } catch { /* the browser's storage is switched off */ }
+}
+setTimeout(() => gatherNotes('', 5000), 10_000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const n of unsaved.values()) sendNote(n); });
+
 function tabJournal(pane, p) {
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Opening the journal…'));
   pane.replaceChildren(holder);
@@ -2279,41 +2363,46 @@ function tabJournal(pane, p) {
   const firstLine = (t) => (t ?? '').trim().split('\n')[0];
   const phone = matchMedia('(max-width: 760px)').matches;
 
-  // a note box: grows with its text, saves a moment after typing stops and on leaving it.
-  // A save also writes the note into the journal held in memory, because switching
-  // mahadasha redraws from it: without that, a note written since the tab opened comes
-  // back looking empty, and typing there again overwrites it.
-  const pending = new Set();   // boxes with typing not yet saved
-  const flushAll = () => { for (const f of [...pending]) f(); };
-  const noteBox = (period, placeholder, onSaved) => {
-    const key = period.key, text = period.note ?? '';
+  // a note box: grows with its text, saves a moment after typing stops and on leaving it
+  const noteBox = (period, placeholder, onText) => {
+    const id = `${p.slug}|${period.key}`;
     const rowsFor = (t) => Math.min(14, Math.max(1, t.split('\n').length + Math.floor(t.length / 90)));
-    const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(text)), placeholder }, text);
+    const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(period.note)), placeholder }, period.note);
     const status = h('span', { class: 'jr-saved' });
-    let saved = text, timer = null;
-    const save = async () => {
-      clearTimeout(timer);
-      pending.delete(save);
-      const value = ta.value;
-      if (value === saved) return;
-      try {
-        // keepalive: the save completes even if the page is closed straight after
-        await api(`/api/profiles/${p.slug}/journal/note`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, text: value }) });
-        saved = value;
-        period.note = value;
-        onSaved?.(value);
-        status.textContent = 'saved';
-        setTimeout(() => { if (status.textContent === 'saved') status.textContent = ''; }, 1600);
-      } catch (e) { status.textContent = `not saved: ${e.message}`; }
+    const msg = h('div', { class: 'jr-msg', role: 'status' });
+    const put = (text) => { period.note = text; ta.rows = rowsFor(text); onText?.(text); };   // the journal in memory follows the box
+    const show = (saved) => {
+      const n = unsaved.get(id);
+      status.textContent = saved ? 'saved' : '';
+      if (saved) setTimeout(() => { status.textContent = ''; }, 1600);
+      const settle = (text) => {
+        n.base = period.noteAt = n.clash.at;
+        ta.value = n.text = text;
+        n.clash = null;
+        put(text);
+        keepNote(n);
+        sendNote(n);
+        show();
+      };
+      msg.replaceChildren(...(n?.clash ? [
+        'This note was also changed in another window. It reads:',
+        h('div', { class: 'jr-other' }, n.clash.text),
+        h('button', { class: 'btn sm', onclick: () => settle(`${n.clash.text}\n\n${n.text}`) }, 'Keep both'), ' ',
+        h('button', { class: 'btn sm', onclick: () => settle(n.clash.text) }, 'Take the other one'),
+      ] : n?.problem ? [n.problem] : []));
     };
-    ta.addEventListener('input', () => { ta.rows = rowsFor(ta.value); clearTimeout(timer); timer = setTimeout(save, 900); pending.add(save); });
-    ta.addEventListener('blur', save);
-    return h('div', { class: 'jr-notebox' }, ta, status);
+    const follow = (n) => Object.assign(n, { period, show });
+    ta.addEventListener('input', () => {
+      put(ta.value);
+      const n = follow(unsaved.get(id) ?? { id, slug: p.slug, key: period.key, base: period.noteAt });
+      n.text = ta.value;
+      keepNote(n);
+      sendSoon(n, 900);
+    });
+    ta.addEventListener('blur', () => { const n = unsaved.get(id); if (n) sendNote(n); });
+    if (unsaved.has(id)) { follow(unsaved.get(id)); show(); }
+    return h('div', { class: 'jr-notebox' }, ta, status, msg);
   };
-  // leaving the app or the page saves what is still waiting (one listener, replaced each time the tab draws)
-  if (journalFlush) document.removeEventListener('visibilitychange', journalFlush);
-  journalFlush = () => { if (document.hidden) flushAll(); };
-  document.addEventListener('visibilitychange', journalFlush);
   // a folding row whose body is built the first time it opens
   const fold = (cls, key, isNow, summary, body) => {
     const d = h('details', { class: cls, ...(opened.has(key) || (firstVisit && isNow) ? { open: '' } : {}) }, summary);
@@ -2344,7 +2433,7 @@ function tabJournal(pane, p) {
       () => h('div', { class: 'jr-adbody' },
         geoLine(ad.geometry),
         facts(ad.markers, [h('dt', {}, 'cards'), h('dd', {}, cards(ad.arcana))]),
-        noteBox(ad, 'what happened, what you were thinking…', (v) => { snip.textContent = firstLine(v); }),
+        noteBox(ad, 'what happened, what you were thinking…', (text) => { snip.textContent = firstLine(text); }),
         fold('jr-pds', `${ad.key}#pds`, ad.now,
           h('summary', {}, `${ad.pratyantardashas.length} sub-periods${noted ? ` · ${noted} with notes` : ''}`),
           () => h('div', { class: 'jr-pdlist' }, ad.pratyantardashas.map(pdRow)))));
@@ -2362,14 +2451,42 @@ function tabJournal(pane, p) {
     h('h3', { class: 'jr-subhead' }, `${md.lord}’s sub-periods`),
     h('div', { class: 'jr-ads' }, md.antardashas.map(adRow)));
 
-  api(`/api/profiles/${p.slug}/journal`).then((j) => {
+  // notes whose period is not on this chart any more, since the birth details changed
+  const looseCard = (loose) => h('div', { class: 'card jr-loose' },
+    h('h3', {}, 'Notes without a period'),
+    h('p', { class: 'md-note' }, 'The birth details changed after these were written, and their periods are not on this chart. Copy the words to the period they belong to, then remove them here.'),
+    loose.map((n) => {
+      const row = h('div', { class: 'jr-looserow' },
+        h('div', { class: 'jr-when' }, n.key.split('/').join(' / '), n.from ? ` · from ${day(n.from)}` : ''),
+        h('div', { class: 'jr-other' }, n.note),
+        h('button', {
+          class: 'btn sm', onclick: async () => {
+            if (!confirm('Remove this note?')) return;
+            try {
+              await api(`/api/profiles/${p.slug}/journal/note`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: n.key, text: '', base: n.noteAt }) });
+              row.remove();
+            } catch (e) { toast(`Not removed: ${e.message}`, 4000); }
+          },
+        }, 'Remove'));
+      return row;
+    }));
+
+  // what is still unsaved goes to the server first, so the journal comes back with it
+  gatherNotes(p.slug);
+  const mine = () => [...unsaved.values()].filter((n) => n.slug === p.slug);
+  Promise.all(mine().map(sendNote)).then(() => api(`/api/profiles/${p.slug}/journal`)).then((j) => {
     if (!holder.isConnected) return;
+    const all = new Map(j.periods.flatMap((md) => [md, ...md.antardashas.flatMap((ad) => [ad, ...ad.pratyantardashas])]).map((x) => [x.key, x]));
+    for (const n of mine()) {                       // typed here and not saved yet: that is what the page shows
+      const period = all.get(n.key);
+      if (period?.note === n.text) dropNote(n);
+      else if (period) { n.period = period; period.note = n.text; }
+    }
     let pick = store.get(pickKey, null);
     if (!j.periods.some((md) => md.key === pick)) pick = (j.periods.find((md) => md.now) ?? j.periods[0]).key;
     const view = h('div');
     const strip = h('div', { class: 'subtabs jr-tabs' });
     const show = (key) => {
-      flushAll();   // anything still waiting to save goes first
       pick = key;
       store.set(pickKey, key);
       [...strip.children].forEach((b) => b.classList.toggle('on', b.dataset.md === key));
@@ -2380,7 +2497,7 @@ function tabJournal(pane, p) {
     strip.addEventListener('scroll', () => edgeFade(strip), { passive: true });
     const save = h('button', {
       class: 'btn sm', onclick: async () => {
-        try { downloadText(await (await fetch(`/api/profiles/${p.slug}/journal.md`)).text(), `${p.slug}-journal.md`); toast('Saved to Downloads'); }
+        try { downloadText(await apiText(`/api/profiles/${p.slug}/journal.md`), `${p.slug}-journal.md`); toast('Saved to Downloads'); }
         catch (e) { toast('Save failed: ' + e.message); }
       },
     }, 'Save .md');
@@ -2389,8 +2506,8 @@ function tabJournal(pane, p) {
       : h('p', { class: 'legend' }, j.rule);
     holder.replaceChildren(...[   // the DOM's own replaceChildren would print a null as text
       h('div', { class: 'card-toolbar jr-toolbar', style: 'margin:0 0 4px' }, h('h3', { style: 'margin:0' }, 'Dasha journal'), save),
-      j.timeUnknown ? h('p', { class: 'warnnote' }, 'No birth time: the houses and the lordships are left out.') : null,
-      strip, view, rule].filter(Boolean));
+      j.timeUnknown ? h('p', { class: 'warnnote' }, 'No birth time: the dashas are counted from noon, so their dates can be off by years. The houses, lordships and bindus are left out.') : null,
+      strip, view, j.loose.length ? looseCard(j.loose) : null, rule].filter(Boolean));
     show(pick);
     edgeFade(strip);
     strip.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -2449,7 +2566,7 @@ function tabExport(pane, p) {
     const picker = o.pick ? personPicker(p, o.pick, update) : null;
     const memo = (k) => `cd-export-${p.slug}-${v}-${k}`;
     const dateIn = o.date ? h('input', { type: 'date', value: store.get(memo('date'), localDay()), min: '1800-01-01', max: '2399-12-31' }) : null;
-    dateIn?.addEventListener('change', () => { store.set(memo('date'), dateIn.value); update(); });
+    dateIn?.addEventListener('change', () => { if (inYears(dateIn.value)) store.set(memo('date'), dateIn.value); update(); });
     const born = Number(String(p.birth?.date ?? '').slice(0, 4)) || new Date().getFullYear() - 80;
     const yearIn = o.year ? h('select', {}, h('option', { value: '' }, 'the one running now'),
       Array.from({ length: 100 }, (_, i) => born + 1 + i).map((y) => h('option', { value: String(y) }, String(y)))) : null;
@@ -2478,19 +2595,22 @@ function tabExport(pane, p) {
         h('button', { class: 'btn sm open', ...off, onclick: () => window.open(urlOf(), '_blank') }, 'Open'),
         h('button', {
           class: 'btn sm', ...off, onclick: async () => {
-            await navigator.clipboard.writeText(await (await fetch(urlOf())).text());
-            toast('Copied');
+            try { await navigator.clipboard.writeText(await apiText(urlOf())); toast('Copied'); }
+            catch (e) { toast(`Copy failed: ${e.message}`, 4000); }
           },
         }, 'Copy'),
         h('button', {
           class: 'btn sm', ...off, title: 'Download the .md file', onclick: async () => {
-            downloadText(await (await fetch(urlOf())).text(), v === 'chart' ? `${fnameBase()}.json` : `${fnameBase()}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
-            toast('Saved');
+            try {
+              downloadText(await apiText(urlOf()), v === 'chart' ? `${fnameBase()}.json` : `${fnameBase()}.md`, v === 'chart' ? 'application/json' : 'text/markdown');
+              toast('Saved');
+            } catch (e) { toast(`Save failed: ${e.message}`, 4000); }
           },
         }, 'Save'),
         v === 'chart' ? null : h('button', {
           class: 'btn sm', ...off, title: 'Download as PDF', onclick: () =>
-            exportPDF(urlOf(), imgOf(), `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
+            exportPDF(urlOf(), imgOf(), `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`])
+              .catch((e) => toast(`PDF failed: ${e.message}`, 4000)),
         }, 'PDF')),
     );
     const controls = [
@@ -2550,6 +2670,8 @@ function tabExport(pane, p) {
           class: 'btn danger', onclick: async () => {
             if (!confirm(`Delete ${p.name}? The profile file is removed (charts are recomputable).`)) return;
             await api(`/api/profiles/${p.slug}`, { method: 'DELETE' });
+            gatherNotes(p.slug);   // and what was typed for them but not saved
+            for (const n of unsaved.values()) if (n.slug === p.slug) dropNote(n);
             toast('Deleted');
             location.hash = '';
             loadProfiles();
@@ -2610,7 +2732,7 @@ async function settingsModal() {
           h('button', {
             class: 'btn primary', onclick: async () => {
               document.documentElement.dataset.theme = themeSel.value;
-              localStorage.setItem('cd-theme', themeSel.value);
+              keep('cd-theme', themeSel.value);
               store.set('cd-chart-style', styleSel.value);
               try {
                 S.cats = await api('/api/categories', {
@@ -3031,13 +3153,17 @@ async function castModal() {
 }
 
 // ————— chrome —————
+// on paper the light theme, whatever the screen shows
+let screenTheme = 'light';
+window.addEventListener('beforeprint', () => { screenTheme = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'light'; });
+window.addEventListener('afterprint', () => { document.documentElement.dataset.theme = screenTheme; });
 $('#newbtn').addEventListener('click', () => personModal());
 $('#castbtn').addEventListener('click', () => castModal());
 $('#filter').addEventListener('input', (e) => { S.filter = e.target.value; renderSidebar(); });
 $('#themebtn').addEventListener('click', () => {
   const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = cur;
-  localStorage.setItem('cd-theme', cur);
+  keep('cd-theme', cur);
 });
 $('#menubtn').addEventListener('click', () => $('#side').classList.toggle('open'));
 const closeSide = () => $('#side').classList.remove('open');
@@ -3059,8 +3185,8 @@ function toggleSide() {
   const root = document.documentElement;
   if (matchMedia('(max-width: 760px)').matches) { $('#side').classList.toggle('open'); return; }
   const hide = root.dataset.side !== 'hidden';
-  if (hide) { root.dataset.side = 'hidden'; localStorage.setItem('cd-side', 'hidden'); }
-  else { delete root.dataset.side; localStorage.removeItem('cd-side'); }
+  if (hide) root.dataset.side = 'hidden'; else delete root.dataset.side;
+  keep('cd-side', hide ? 'hidden' : null);
   syncSideBtn();
 }
 $('#sidebtn').addEventListener('click', toggleSide);

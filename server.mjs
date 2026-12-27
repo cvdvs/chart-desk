@@ -43,7 +43,7 @@ import { compatMd } from './lib/md/compat.mjs';
 import { pairOn } from './lib/atlas/pairdate.mjs';
 import { pairOnMd } from './lib/md/pairdate.mjs';
 import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
-import { journalOf } from './lib/atlas/journal.mjs';
+import { journalOf, periodStart, isNoteKey } from './lib/atlas/journal.mjs';
 import { journalMd } from './lib/md/journal.mjs';
 import { aspects, aspectInputsOf, SIGNS } from './lib/engine/jyotish.js';
 import { makeGematria } from './lib/gematria/routes.mjs';
@@ -145,7 +145,10 @@ async function readBody(req, max = 1_000_000) {
   }
   const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw) return {};
-  try { return JSON.parse(raw); } catch { throw new Error('bad request: body is not valid JSON'); }
+  let body;
+  try { body = JSON.parse(raw); } catch { throw new Error('bad request: body is not valid JSON'); }
+  if (body === null || typeof body !== 'object') throw new Error('bad request: want a JSON object');
+  return body;
 }
 
 // — birth from query params (ad-hoc casting) —
@@ -316,6 +319,9 @@ function dayOf(q, key) {
   return new Date(`${d}T12:00:00Z`);
 }
 
+/** The day a view reads: `on` or `date` for a saved person. On /api/cast only `on`, since `date` is the birth date there. */
+const readingDay = (q, profile) => dayOf(q, profile.slug && !q.has('on') ? 'date' : 'on');
+
 /**
  * Views that take their own query parameters: transits on a date, the
  * annual chart for a year, the tropical solar return, and the comparisons
@@ -323,8 +329,7 @@ function dayOf(q, key) {
  */
 function paramView(res, view, cast, q, profile) {
   if (view === 'transits' || view === 'transits.md') {
-    // `on`, not `date`: on /api/cast, `date` is already the birth date
-    const t = transitsFor(cast, dayOf(q, 'on'));
+    const t = transitsFor(cast, readingDay(q, profile));
     if (view === 'transits.md') sendMd(res, transitsMd(t, profile)); else send(res, 200, t);
     return true;
   }
@@ -344,8 +349,7 @@ function paramView(res, view, cast, q, profile) {
     if (!slug) throw new Error('with= is required: the slug of the second person');
     const other = getProfile(slug);
     if (!other) { notFound(res, `no profile '${slug}'`); return true; }
-    // `date` for a saved person; on /api/cast that is already the birth date, so there it is `on`
-    const at = dayOf(q, profile.slug ? 'date' : 'on');
+    const at = readingDay(q, profile);
     // first names read better in the lines; full names when the two first names match
     const first = (n) => n.split(' ')[0];
     const nameA = profile.name ?? 'The first person', same = first(nameA) === first(other.name);
@@ -569,6 +573,12 @@ const server = createServer(async (req, res) => {
     if (!originAllowed(req)) {
       return send(res, 403, { error: 'cross-origin request refused' });
     }
+    // A picture or script tag on another site sends no Origin. It can't read the answer, but a
+    // page full of them would keep the server busy. A link here is fine, and so is a chart's
+    // picture (.svg), which a notes app may show.
+    if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate' && !path.endsWith('.svg')) {
+      return send(res, 403, { error: 'cross-site request refused' });
+    }
 
     // ————— agent-facing docs —————
     if (path === '/llms.txt' || path === '/api' || path === '/api/') {
@@ -617,7 +627,8 @@ const server = createServer(async (req, res) => {
     if (path === '/api/sky') {
       const a = q.get('at');
       if (a === null) return send(res, 200, skyNow());
-      const at = new Date(a);
+      // the whole shape is checked: Date reads "5" as a day in 2001, and 30 February as 2 March
+      const at = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i.test(a) && isRealDate(a.slice(0, 10)) ? new Date(a) : new Date(NaN);
       const y = at.getUTCFullYear();
       if (Number.isNaN(+at) || y < 1800 || y > 2399) throw new Error('bad at= : want an ISO date-time between 1800 and 2399');
       return send(res, 200, skyNow(at));
@@ -703,9 +714,12 @@ const server = createServer(async (req, res) => {
 
       // the dasha journal: one note per period, written on its own so two devices never overwrite each other's notes
       if (view === 'journal/note') {
-        if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text }' });
-        const { key, text } = await readBody(req);
-        return send(res, 200, saveDashaNote(slug, key, text));
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text, base }' });
+        const { key, text, base } = await readBody(req);
+        const from = isNoteKey(key) ? periodStart(cachedCast(profile.birth), key) : undefined;
+        const { clash, ...saved } = saveDashaNote(slug, key, text, { base, from });
+        if (clash) return send(res, 409, { error: 'this note was changed since', key, current: clash });
+        return send(res, 200, saved);
       }
 
       const cast = cachedCast(profile.birth, { fresh: q.get('fresh') === '1' });

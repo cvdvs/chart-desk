@@ -1,10 +1,5 @@
 /* The Calculator page (ui/calc.js), on the app's own tokens and parts. */
 
-/* much of this page is small gray text, so its gray (and the red, at night) is a step stronger than the app's */
-.calc, .calc-modal, .calc-pc, .calc-draw { --ink-3: #696672; }
-[data-theme=dark] :is(.calc, .calc-modal, .calc-pc, .calc-draw) { --ink-3: #919bac; --warn: #e08550; }
-:is(.calc, .calc-modal, .calc-pc) ::placeholder { color: var(--ink-3); opacity: 1; }
-
 .calc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0 14px; flex-wrap: wrap; }
 .calc-head h2 { margin: 0; font-size: 22px; }
 
@@ -132,7 +127,7 @@
   position: absolute; bottom: 8px; right: 7px; border: none; border-radius: 999px; padding: 1px 7px;
   background: var(--accent-soft); color: var(--accent); font-family: var(--mono); font-size: 11px;
 }
-.calc-tile-same:hover { background: var(--accent); color: #fff; }
+.calc-tile-same:hover { background: var(--fill); color: #fff; }
 /* the phrase card's values, in a row above the tiles: drag a tile in, or a bubble along it. A tile on the card
    carries its place. While dragging, the row sticks to the top if it is scrolled away. */
 .calc-tile-place { position: absolute; top: 7px; left: 7px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--c-line); color: var(--c-ink); font-size: 10px; font-weight: 700; line-height: 1; }

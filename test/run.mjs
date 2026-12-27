@@ -9,7 +9,7 @@
 // Exit 0 = everything green. All births used here are reference
 // vectors or synthetic fixtures — no real profile data.
 // ============================================================
-import { readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { norm360, positions, ayanamsa, sidereal, ascendant, nakshatraOf, TEST_FIXTURES as EPH_FIX } from '../lib/engine/ephemeris.js';
 import { buildVedicChart } from '../lib/engine/jyotish.js';
 import { buildHDChart, TEST_FIXTURES as HD_FIX } from '../lib/engine/humandesign.js';
@@ -856,7 +856,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     ].join('\n').split('\n'));
   }
   ok(lines.length > 300 && !garbled(lines.map((l) => pdfText(l.replace(/\*\*/g, '')))), `pdf: all ${lines.length} lines of every export print cleanly`);
-  ok(/splitTextToSize\(pdfText\(/.test(src) && (src.match(/doc\.text\(pdfText\(/g) ?? []).length === 2, 'pdf: the body and both header lines go through pdfText');
+  ok((src.match(/splitTextToSize\(pdfText\(/g) ?? []).length === 2 && (src.match(/doc\.text\(pdfText\(/g) ?? []).length === 1 && (src.match(/doc\.text\(l, /g) ?? []).length === 2, 'pdf: the title, the header lines and the body go through pdfText');
 }
 
 // ————— 6h · timing: transits, Sade Sati, the annual chart (2026-11-28) —————
@@ -1165,7 +1165,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 {
   const A = await import('astronomy-engine');
   const { skyMath, unit, rotate, altAz, sphere, camera, project, unproject, aimAt, separation, AYANAMSA_RATE, NODE_RATE, SIDEREAL_DAY } = await import('../ui/sky-math.js');
-  const { NAKSHATRAS: SKY_NAKS, SIGN_TINTS, STEPS: SKY_STEPS, SPEEDS: SKY_SPEEDS, paceWords, playFps, loopStart, labelGrid, chooseSpot, HOLD_MS, PLEIADES, M31, drifts, driftTurn, homeFrom } = await import('../ui/sky.js');
+  const { NAKSHATRAS: SKY_NAKS, SIGN_TINTS, STEPS: SKY_STEPS, SPEEDS: SKY_SPEEDS, paceWords, playFps, loopStart, labelGrid, chooseSpot, HOLD_MS, PLEIADES, M31, drifts, driftTurn, homeFrom, stepFrom } = await import('../ui/sky.js');
   // the signs' tints on the band: twelve colors, each still the color its name here says
   {
     const hsl = (c) => {
@@ -1304,10 +1304,14 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     // past the last year by going round from where it began
     const px = 1.5 * 425 / (2 * Math.tan(100 * Math.PI / 720)), turn = 2 * Math.PI / SIDEREAL_DAY, moon = 13.18 * Math.PI / 180 / DAY;
     const fps = [playFps(turn, 60e3, px), playFps(turn, 150e3, px), playFps(turn, 3600e3, px), playFps(moon, DAY / 4, px)].map((x) => Math.round(x));
-    const YEAR = 365.2425 * DAY, LAST = Date.UTC(2399, 11, 31), from = Date.UTC(2026, 9, 12);
+    const YEAR = 365.2425 * DAY, LAST = Date.UTC(2400, 0, 1) - 60e3, from = Date.UTC(2026, 9, 12);
     const rounds = [loopStart(from, YEAR / 4), loopStart(Date.UTC(2399, 11, 20), DAY), loopStart(Date.UTC(2399, 6, 1), 2 * YEAR)];
     ok(fps.join() === '8,15,30,30' && rounds[0] === from && rounds[1] === LAST - 30 * DAY && rounds[2] === LAST - 60 * YEAR,
       `sky page: Play draws 8 to 30 frames a second as its motion needs (1 min, 10 min at ¼×, 1 hour, 1 day at ¼×: ${fps.join(', ')}), and goes round from where it began, at least half a minute back`);
+    // a step keeps the clock time, and a month too short for the day ends on its last
+    const step = (from, key, dir) => { const d = new Date(stepFrom(+new Date(from), key, dir)); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const steps = [step('2026-01-31T12:00', '1mo', 1), step('2026-03-31T12:00', '1mo', -1), step('2024-02-29T09:05', '1y', 1), step('2026-12-15T12:00', '1mo', 1), step('2026-03-28T12:00', '1d', 1), step('2026-10-24T12:00', '1w', 1), step('2026-12-31T23:30', '1h', 1)];
+    ok(steps.join() === '2026-2-28 12:00,2026-2-28 12:00,2025-2-28 9:05,2027-1-15 12:00,2026-3-29 12:00,2026-10-31 12:00,2027-1-1 0:30', `sky page: steps stay on the calendar (${steps.join(', ')})`);
     // a label on a moving sky keeps its spot until another truly covers it (checked a cell inside its
     // edges), and slides off the picture's edge with its point; a new one needs all its room
     const room = labelGrid(100, 50);
@@ -1446,7 +1450,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // ————— 6l · the dasha journal —————
 {
-  const { journalOf, spanOf, isNoteKey } = await import('../lib/atlas/journal.mjs');
+  const { journalOf, spanOf, isNoteKey, periodStart } = await import('../lib/atlas/journal.mjs');
   const { journalMd } = await import('../lib/md/journal.mjs');
   const c = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
   const notes = { 'Mercury/Moon': { text: 'new keys\nand a new door', at: '2026-01-01' }, 'Mercury/Moon/Saturn': { text: 'a pd note', at: '2026-01-01' } };
@@ -1484,10 +1488,18 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   const noon = journalOf(castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.006, tz: 'America/New_York' }));
   ok(noon.timeUnknown && noon.periods.every((x) => x.geometry.house === null && !x.geometry.rules.length) && journalMd(noon, { name: 'QA' }).includes('No birth time'),
     'journal: with no birth time the houses and lordships stay out, and the export says so');
-  // the sample person's notes sit on periods their chart has, or the first open would show nothing
-  const sample = JSON.parse(readFileSync(join(ROOT_DIR, 'data/profiles/river-okafor.json'), 'utf8'));
-  const placed = Object.keys(sample.dashaNotes ?? {});
-  ok(placed.length === 3 && placed.every((k) => keys.includes(k)), `journal: the sample's notes are on periods of their chart (${placed.join(', ')})`);
+  ok(noon.periods.every((x) => x.geometry.bindus === null && !mk(x).some((t) => t.includes('bindus'))) && journalMd(noon, { name: 'QA' }).includes('can be off by years'),
+    'journal: nor the bindus, which count from the lagna too, and it says the dates are uncertain');
+  // a note stays with the years it was written about when the birth details change
+  const kept = { Jupiter: { text: 'a childhood', at: '2026-01-01', from: '1990-06-15' }, 'Ketu/Moon': { text: 'by hand, no date' }, Venus: 'only text' };
+  const moved = journalOf(castAll({ date: '1990-06-17', time: '02:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' }), kept);
+  const jup = moved.periods.find((x) => x.key === 'Jupiter');
+  ok(jup.ageStart > 60 && jup.note === '' && moved.loose.length === 1 && moved.loose[0].key === 'Jupiter' && moved.loose[0].from === '1990-06-15'
+    && journalMd(moved, { name: 'QA' }).includes('**Jupiter** · from 1990-06-15: a childhood'),
+    `journal: after a corrected birth date the note of a first period does not jump to age ${jup.ageStart}, it is listed on its own`);
+  ok(moved.periods.find((x) => x.key === 'Venus').note === 'only text' && journalOf(c, kept).loose.length === 0, 'journal: a note written into the file by hand counts, as text alone or without its date');
+  ok(periodStart(c, 'Jupiter') === '1990-06-15' && periodStart(c, 'Mercury/Moon') === moon.start.slice(0, 10) && periodStart(c, 'Jupiter/Saturn/Sun') === null && !isNoteKey(['Jupiter']),
+    'journal: the day a period starts on this chart, from birth at the earliest, or none when it ended before');
 }
 
 // ————— 6m · two people on a date —————
@@ -1537,7 +1549,16 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     && pairOnMd(n).includes('| Saturn | Aquarius 10.8° | — / 1st | 6th / 11th |'), 'on a date: with no birth time the lagna and the Upapada stay out');
   // past the 120 years of dashas there is still a sky to read
   const late = on('2200-01-01');
-  ok(late.people.a.chain === null && late.sky.length === 9 && pairOnMd(late).includes('- **One:** —'), 'on a date: past the dashas the sky is still read, with no period to name');
+  ok(late.people.a.chain === null && late.sky.length === 9 && pairOnMd(late).includes('- **One:** past the 120 years the dashas cover'), 'on a date: past the dashas the sky is still read, and it says why no period is named');
+  // before someone is born there is nothing of theirs to read
+  const early = on('1988-05-01'), earlyMd = pairOnMd(early);
+  ok(early.people.a.notYetBorn && !early.people.b.notYetBorn && early.people.a.chain === null && early.people.b.chain && !early.shared.length && !early.hits.a.length
+    && early.sky.every((x) => x.a.fromMoon === null && x.b.fromMoon) && earlyMd.includes('- **One:** not born yet') && earlyMd.includes('One was not born yet'),
+    'on a date: before a birth only the other person is read');
+  ok(on('1990-06-15').people.a.chain?.md.lord === 'Jupiter', 'on a date: the day of the birth itself has its dasha');
+  const own = (d) => Object.values(on(d).hits).flat().map((x) => x.text).join(' ');
+  ok(!/return|reversed/.test(own('1990-07-01')) && /Saturn return/.test(['2019-01-15', '2019-06-15', '2019-12-15', '2020-02-01', '2020-10-15'].map(own).join(' ')),
+    'on a date: a planet that has barely moved since the birth is no return, thirty years on it is');
 }
 
 // ————— 7 · API end-to-end on a throwaway port —————
@@ -1767,6 +1788,51 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.dashaNotes === undefined, 'api: with no notes left, the profile carries none');
       r = await j('/api/profiles/tag-test-qa/journal/note');
       ok(r.status === 405, 'api: a journal note is written with POST');
+      // nothing written in the journal is lost: long notes, two windows, odd requests, corrected births
+      const file = join(ROOT_DIR, 'data/profiles/tag-test-qa.json'), read = () => JSON.parse(readFileSync(file, 'utf8'));
+      const copies = () => readdirSync(join(ROOT_DIR, 'data/history')).filter((f) => f.startsWith('tag-test-qa')).length;
+      const long = 'A long year. '.repeat(5000);
+      r = await note({ key: 'Mercury', text: long });
+      ok(r.status === 200 && read().dashaNotes.Mercury.text === long && /^\d{4}-\d{2}-\d{2}$/.test(read().dashaNotes.Mercury.from), `api: a note of ${long.length} characters is kept whole, with the day its period starts`);
+      r = await note({ key: 'Mercury', text: 'x'.repeat(200001) });
+      ok(r.status === 400 && read().dashaNotes.Mercury.text === long, 'api: a note past 200,000 characters is refused, never cut');
+      r = await note({ key: 'Venus', text: 'one', base: null });
+      const first = r.body.at;
+      r = await note({ key: 'Venus', text: 'one, from the desk', base: first });
+      const second = r.body.at;
+      r = await note({ key: 'Venus', text: 'one, from the phone', base: first });
+      ok(r.status === 409 && r.body.current.text === 'one, from the desk' && r.body.current.at === second && read().dashaNotes.Venus.text === 'one, from the desk', 'api: a note changed elsewhere since is not written over (409, with what is there now)');
+      const before = copies();
+      r = await note({ key: 'Venus', text: 'one, from the desk and the phone', base: first });
+      ok(r.status === 200 && copies() === before, 'api: words only added to what is there are saved, and need no copy of the old file');
+      r = await note({ key: 'Venus', text: 'other words', base: r.body.at });
+      ok(r.status === 200 && copies() === before + 1, 'api: when words go, the old file is kept in data/history');
+      for (const [what, body] of [['no text', { key: 'Venus' }], ['an object for text', { key: 'Venus', text: { a: 1 } }], ['a list for a key', { key: ['Venus'], text: 'x' }], ['null', null]]) {
+        r = await note(body);
+        ok(r.status === 400 && read().dashaNotes.Venus.text === 'other words', `api: a journal note with ${what} is a 400 and changes nothing`);
+      }
+      writeFileSync(file, JSON.stringify({ ...read(), myOwnField: 'by hand' }, null, 2));
+      r = await note({ key: 'Venus/Venus', text: 'a small one' });
+      ok(r.status === 200 && read().myOwnField === 'by hand', 'api: saving a note leaves what someone added to the file by hand');
+      r = await patch('tag-test-qa', { dashaNotes: { 'Venus/Sun': { text: 'from an agent' }, 'Venus/Venus': null } });
+      ok(r.status === 200 && Object.keys(read().dashaNotes).sort().join() === 'Mercury,Venus,Venus/Sun', 'api: a PATCH with some notes changes those and keeps the rest');
+      r = await patch('tag-test-qa', { dashaNotes: { 'Venus/Sun': { txt: 'misspelled' } } });
+      ok(r.status === 400 && read().dashaNotes['Venus/Sun'].text === 'from an agent', 'api: a PATCH with a note it cannot read is a 400');
+      r = await patch('tag-test-qa', { dashaNotes: null });
+      ok(r.status === 200 && read().dashaNotes === undefined, 'api: a PATCH with dashaNotes: null clears them');
+      // a day by either name, and only days that exist
+      const days = await Promise.all(['date', 'on'].map((k) => j(`/api/profiles/tag-test-qa/transits?${k}=2024-03-15`)));
+      ok(days.every((x) => JSON.stringify(x.body).includes('2024-03-15')) && (await j('/api/profiles/tag-test-qa/compatibility/on?with=river-okafor&on=2024-03-15')).body.date === '2024-03-15',
+        'api: for a saved person the day is read as date= or on=');
+      for (const at of ['5', '2026', '2026-02-30T10:00:00Z', '27 Dec 2026']) {
+        r = await j(`/api/sky?at=${encodeURIComponent(at)}`);
+        ok(r.status === 400, `api: /api/sky?at=${at} is a 400, not some other day`);
+      }
+      ok((await Promise.all(['2026-12-27', '2026-12-27T10:00Z', '2026-12-27T10:00:00.000Z', '2026-12-27T12:00:00+02:00'].map((at) => j(`/api/sky?at=${encodeURIComponent(at)}`)))).every((x) => x.status === 200 && x.body.at.startsWith('2026-12-27')), 'api: the usual ways to write a moment all read');
+      const { get } = await import('node:http');   // fetch() sets these headers itself
+      const from = (site, mode, path) => new Promise((done, bad) => get(base + path, { headers: { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': mode } }, (x) => { x.resume(); done(x.statusCode); }).on('error', bad));
+      ok(await from('cross-site', 'no-cors', '/api/sky') === 403 && await from('cross-site', 'navigate', '/api/sky') === 200 && await from('same-origin', 'cors', '/api/sky') === 200
+        && await from('cross-site', 'no-cors', '/api/profiles/tag-test-qa/chart.svg') === 200, 'api: another site cannot load the API as pictures; links and a chart in a notes app still work');
       r = await j('/api/profiles/tag-test-qa/tropical');
       ok(r.status === 200 && r.body.zodiac === 'tropical' && r.body.bodies.length === 12 && r.body.ascendant, 'api: tropical view');
       for (const svg of ['wheel.svg', 'hd.svg', 'matrix.svg']) {

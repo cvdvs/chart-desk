@@ -72,6 +72,18 @@ export const drifts = (key, speed) => DRIFT_STEPS.has(key)
  *  and between days the turn goes on at the seasons' pace (a sidereal day on or back is the same sky). */
 export const driftTurn = (ms, from) => { const x = (ms - from) / DAY_MS; return ms + (Math.round(x) - x) * SIDEREAL_DAY; };
 const speedLabel = (x) => (x === 0.25 ? '¼×' : x === 0.5 ? '½×' : `${x}×`);
+/** One step on or back. A day, week, month or year keeps the clock time, and a month too short for the day ends on its last. */
+export function stepFrom(ms, key, dir) {
+  const s = STEPS.find(([k]) => k === key)?.[2] ?? 3600e3, d = new Date(ms);
+  if (s === 'month' || s === 'year') {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + dir * (s === 'year' ? 12 : 1));
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  } else if (s >= DAY_MS) d.setDate(d.getDate() + dir * s / DAY_MS);
+  else d.setTime(ms + dir * s);
+  return +d;
+}
 /** Play's pace in words: "1 day a second", "20 minutes a second", "1 year every 4 seconds". */
 export function paceWords(key, speed) {
   const [, , len, pace, unit] = STEPS.find(([k]) => k === key) ?? STEPS[2];
@@ -151,7 +163,7 @@ const KEY = { Sun: 'sun', Moon: 'moon', Mercury: 'mercury', Venus: 'venus', Mars
 const OUTER = new Set(['Uranus', 'Neptune', 'Pluto']);
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const NAK = 360 / 27;
-const FIRST = Date.UTC(1800, 0, 1), LAST = Date.UTC(2399, 11, 31);
+const FIRST = Date.UTC(1800, 0, 1), LAST = Date.UTC(2400, 0, 1) - 60e3;
 const TAU = Math.PI * 2;
 const TWINKLE_MAG = 4.2;                        // stars this bright twinkle at Now; fainter ones hold still
 const GLINT_MS = 80;                            // the twinkle's step, about 12 a second: it changes slowly, so that is smooth
@@ -222,6 +234,7 @@ let figures;   // undefined: not tried yet · null: none installed · else the p
 let figuresLoad = null;
 let figureWake = null;   // the mounted page's redraw, for a picture that has just arrived
 let carry = null;        // Play left running when the page closed: the next visit carries on from it
+let leave = null;        // lets go of the last visit's page
 function loadFigures() {
   figuresLoad ??= (async () => {
     try {
@@ -493,7 +506,7 @@ export async function mountSky(main, ctx) {
   let fresh = false;           // the view moved while Play runs: its next frame draws at once
   let home = homeFrom(store.get('cd-sky-home', null));
   let place = { ...home };
-  let birth = null;            // { name, timeUnknown } while showing someone's birth sky
+  let birth = null;            // { name, timeUnknown, ms } since someone's birth sky was opened
   let anchor = null;           // the engine at a moment: { ms, ay, rahu, sky }
   let sel = null;              // what was tapped or found: { kind, … }
   let lastFrame = null;        // what the last draw computed, for picking
@@ -505,8 +518,8 @@ export async function mountSky(main, ctx) {
   // ————— the page —————
   const two = (n) => String(n).padStart(2, '0');
   const opt = (value, label, current) => h('option', { value, ...(value === current ? { selected: '' } : {}) }, label);
-  const dayIn = h('input', { type: 'date', min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date' });
-  const timeIn = h('input', { type: 'time', 'aria-label': 'Time' });
+  const dayIn = h('input', { type: 'date', min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date', title: 'The date on this device’s clock' });
+  const timeIn = h('input', { type: 'time', 'aria-label': 'Time', title: 'The time on this device’s clock' });
   const nowBtn = h('button', { class: 'btn sm', type: 'button', title: 'Back to the sky right now', onclick: () => goLive() }, 'Now');
   const backBtn = h('button', { class: 'btn sm sky-stepbtn', type: 'button', title: 'Step back', 'aria-label': 'Step back', onclick: () => step(-1) }, '‹');
   const fwdBtn = h('button', { class: 'btn sm sky-stepbtn', type: 'button', title: 'Step forward', 'aria-label': 'Step forward', onclick: () => step(1) }, '›');
@@ -620,7 +633,7 @@ export async function mountSky(main, ctx) {
       if (!Number.isFinite(inp.lat) || !Number.isFinite(inp.lon) || !m.utc) throw new Error('That chart has no birthplace or time to show.');
       const name = people().find((p) => p.slug === slug)?.name ?? slug;
       stop();
-      birth = { name, timeUnknown: !!m.timeUnknown };
+      birth = { name, timeUnknown: !!m.timeUnknown, ms: Date.parse(m.utc) };
       setPlace({ name: typeof inp.place === 'string' && inp.place ? inp.place.split(',')[0] : `${inp.lat.toFixed(2)}, ${inp.lon.toFixed(2)}`, lat: inp.lat, lon: inp.lon, tz: inp.tz });
       setMoment(Date.parse(m.utc));
       closePanels();
@@ -654,6 +667,7 @@ export async function mountSky(main, ctx) {
   syncHome();
 
   // ————— find: turn the view toward something —————
+  const conName = (c) => c.name.replace(/ (Caput|Cauda)$/, '');   // the Serpent's two halves are one constellation
   function fillFind() {
     const bodies = M.BODIES.filter((b) => F.outer || !OUTER.has(b));
     const group = (label, items) => (items.length ? h('optgroup', { label }, items) : null);
@@ -668,7 +682,7 @@ export async function mountSky(main, ctx) {
       group('Nakshatra junction stars', yoga.map(([id, nak]) => h('option', { value: `s:${id}` }, `${nak} · ${catalog.starNames.get(id) ?? catalog.starDesig.get(id)}`))),
       group('Bright stars', bright.map((s) => h('option', { value: `s:${s.id}` }, s.name))),
       group('Constellations', catalog ? [...new Map(catalog.cons.map((c) => [c.abbr, c])).values()]   // Serpens has a label on each half
-        .sort((a, b) => a.name.localeCompare(b.name)).map((c) => h('option', { value: `c:${c.abbr}` }, c.name)) : []));
+        .sort((a, b) => a.name.localeCompare(b.name)).map((c) => h('option', { value: `c:${c.abbr}` }, conName(c))) : []));
   }
   fillFind();
   function find(value) {
@@ -694,14 +708,7 @@ export async function mountSky(main, ctx) {
 
   // ————— time —————
   const stepMs = () => STEPS.find(([k]) => k === stepKey)?.[2] ?? 3600e3;
-  function step(dir) {
-    const s = stepMs(), from = shownMs();         // in Play, from the moment shown: the sky goes on from where it stands
-    const d = new Date(from);
-    if (s === 'month') d.setMonth(d.getMonth() + dir);
-    else if (s === 'year') d.setFullYear(d.getFullYear() + dir);
-    else d.setTime(from + dir * s);
-    setMoment(+d);
-  }
+  const step = (dir) => setMoment(stepFrom(shownMs(), stepKey, dir));   // in Play, from the moment shown: the sky goes on from where it stands
   function setMoment(ms) {
     if (!Number.isFinite(ms)) return;
     if (landing) stop();
@@ -830,21 +837,25 @@ export async function mountSky(main, ctx) {
     requestDraw();
     refreshInfo();
   }
-  let pickTimer = 0;
+  let pickTimer = 0;                             // running while something typed waits to be read
   const pickField = () => {
     clearTimeout(pickTimer);
     pickTimer = setTimeout(() => {
+      pickTimer = 0;
       const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayIn.value);
-      if (!d || +d[1] < 1800 || +d[1] > 2399) return;
+      if (!d || +d[1] < 1800 || +d[1] > 2399) { requestDraw(); return; }   // a year still being typed
       const [hh, mm] = /^\d{2}:\d{2}/.test(timeIn.value) ? timeIn.value.split(':').map(Number) : [12, 0];
       stop();
       setMoment(+new Date(+d[1], +d[2] - 1, +d[3], hh, mm));
     }, 250);
   };
-  for (const f of [dayIn, timeIn]) { f.addEventListener('input', pickField); f.addEventListener('change', pickField); }
+  for (const f of [dayIn, timeIn]) {
+    f.addEventListener('input', pickField); f.addEventListener('change', pickField);
+    f.addEventListener('blur', () => requestDraw());   // a date left half typed goes back to the moment on screen
+  }
   // the engine's reading for the panel (stays, stations) every half minute while live and in view
   const liveTimer = setInterval(() => {
-    if (!canvas.isConnected) { clearInterval(liveTimer); return; }
+    if (!canvas.isConnected) { leave?.(); return; }
     if (T.live && !T.playing && !document.hidden) { T.ms = Date.now(); refreshEngine(); requestDraw(); }
   }, 30e3);
 
@@ -899,6 +910,13 @@ export async function mountSky(main, ctx) {
   }
   document.addEventListener('visibilitychange', onVisible);
   calm.addEventListener('change', onCalm);
+  leave?.();                                     // the last visit's page: its canvases are big, so they go at once
+  leave = () => {
+    leave = null;
+    clearInterval(liveTimer);
+    dropLive();
+    for (const c of [under, canvas, glints]) c.width = c.height = 0;
+  };
 
   // ————— the engine's numbers for the moment on screen —————
   let engineTimer = 0, engineSeq = 0;
@@ -1759,14 +1777,17 @@ export async function mountSky(main, ctx) {
   // ————— the fields and the status line follow the moment —————
   function syncFields(day, fr) {
     const d = new Date(shownMs());
-    if (document.activeElement !== dayIn) dayIn.value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-    if (document.activeElement !== timeIn) timeIn.value = `${two(d.getHours())}:${two(d.getMinutes())}`;
+    if (!pickTimer && document.activeElement !== dayIn) dayIn.value = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+    if (!pickTimer && document.activeElement !== timeIn) timeIn.value = `${two(d.getHours())}:${two(d.getMinutes())}`;
     nowBtn.classList.toggle('primary', !T.live);
     const ay = ayAt(T.ms);
     const ph = M.moonPhase(fr);
-    const there = place.tz && place.tz !== DEV_TZ ? ` · ${clockOf(shownMs(), place.tz)} there` : '';
+    // the fields show this device's clock: from another time zone, both clocks are named
+    const at = clockOf(shownMs()), away = place.tz && place.tz !== DEV_TZ ? clockOf(shownMs(), place.tz) : at;
+    const there = away === at ? '' : ` · ${away} there, ${at} here`;
+    const born = birth && Math.abs(shownMs() - birth.ms) < 60e3;   // a step or a new date leaves the birth moment
     status.textContent = [
-      birth ? `${birth.name}’s birth sky${birth.timeUnknown ? ' (birth time unknown: noon)' : ''}` : (T.live ? 'Now' : null),
+      born ? `${birth.name}’s birth sky${birth.timeUnknown ? ' (birth time unknown: noon)' : ''}` : (T.live ? 'Now' : null),
       T.playing && !landing ? `Playing ${paceWords(stepKey, speed)}${held === null ? '' : driftOn ? `, the sky at ${two(d.getHours())}:${two(d.getMinutes())} each day` : ', the stars held still'}` : null,
       `${place.name}${there}`,
       ay !== null ? `Lahiri ayanamsa ${dms(ay)}` : null,
@@ -1836,7 +1857,8 @@ export async function mountSky(main, ctx) {
       row('In the sky', where);
       row('Catalog', `Hipparcos ${id}`);
     } else if (sel.kind === 'con') {
-      title = catalog.cons.find((x) => x.abbr === sel.abbr)?.name ?? sel.abbr;
+      const con = catalog.cons.find((x) => x.abbr === sel.abbr);
+      title = con ? conName(con) : sel.abbr;
       zodiacRows(M.eclOf(fr, v).lon, null, null);
       row('In the sky', where);
       if (armed === sel.abbr) rows.push(h('p', { class: 'sky-note' }, 'Tap the figure again to go there.'));

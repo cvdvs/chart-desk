@@ -24,10 +24,11 @@
 <meta name="theme-color" content="#0d131e" media="(prefers-color-scheme: dark)">
 
 <script>
+  const kept = (k) => { try { return localStorage.getItem(k); } catch { return null; } };   // the browser's storage can be switched off
   // theme before paint — light is the default
-  document.documentElement.dataset.theme = localStorage.getItem('cd-theme') || 'light';
+  document.documentElement.dataset.theme = kept('cd-theme') || 'light';
   // the sidebar tucked away (⌘\), also before paint, so a reload doesn't flash it open
-  if (localStorage.getItem('cd-side') === 'hidden') document.documentElement.dataset.side = 'hidden';
+  if (kept('cd-side') === 'hidden') document.documentElement.dataset.side = 'hidden';
   // the Mac app's window (it registers these handlers): its traffic lights sit in the top-left corner
   if (window.webkit?.messageHandlers?.theme) document.documentElement.dataset.shell = 'mac';
 </script>
