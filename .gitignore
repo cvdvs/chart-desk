@@ -9,6 +9,9 @@ data/history/*
 !data/history/.gitkeep
 data/trash/*
 !data/trash/.gitkeep
+# the Calculator's saved phrases, and the books and notes added to it
+data/gematria/
+data/library/
 
 # logs, OS cruft, editor
 *.log

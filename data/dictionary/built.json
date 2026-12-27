@@ -1,0 +1,11 @@
+{
+  "built": "2026-12-10T17:52:56.187Z",
+  "source": "kaikki.org-dictionary-English.jsonl.gz",
+  "sourceSha256": "4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99",
+  "license": "CC BY-SA 4.0 (English Wiktionary, by way of Wiktextract / kaikki.org)",
+  "words": 310631,
+  "tagged": 197836,
+  "defined": 197788,
+  "shards": 377,
+  "entriesRead": 1499161
+}

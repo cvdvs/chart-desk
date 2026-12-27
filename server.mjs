@@ -46,6 +46,7 @@ import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
 import { journalOf } from './lib/atlas/journal.mjs';
 import { journalMd } from './lib/md/journal.mjs';
 import { aspects, aspectInputsOf, SIGNS } from './lib/engine/jyotish.js';
+import { makeGematria } from './lib/gematria/routes.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.CHARTDESK_PORT ?? 4700);
@@ -127,7 +128,7 @@ export function originAllowed(req) {
   try { return new URL(origin).host === host; } catch { return false; }
 }
 
-async function readBody(req) {
+async function readBody(req, max = 1_000_000) {
   // Content-Type is checked, not just parsed: a `text/plain` POST is a CORS
   // "simple request" that never triggers a preflight, so without this a visited
   // page could still reach the write routes by mislabelling its body.
@@ -139,7 +140,7 @@ async function readBody(req) {
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw new Error('bad request: body too large');
+    if (size > max) throw new Error('bad request: body too large');
     chunks.push(c);
   }
   const raw = Buffer.concat(chunks).toString('utf8');
@@ -535,6 +536,8 @@ function dashboardData({ category = null, tag = null } = {}) {
   };
 }
 
+const gematria = makeGematria({ listProfiles });
+
 const server = createServer(async (req, res) => {
   // Inside the try: a malformed Host or request line makes new URL() throw, and
   // out here that was an uncaught exception — which under launchd KeepAlive is a
@@ -724,6 +727,9 @@ const server = createServer(async (req, res) => {
       if (JSON_VIEWS[view]) return send(res, 200, JSON_VIEWS[view](cast));
       return notFound(res, `unknown view '${view}'`);
     }
+
+    // ————— the Calculator —————
+    if (path.startsWith('/api/gematria') && await gematria.handle(req, res, path, q, { send, sendMd, readBody, notFound })) return;
 
     // ————— static UI —————
     let file = path === '/' ? '/index.html' : path;

@@ -292,6 +292,68 @@ Time unknown? Omit `time` (or timeUnknown=1): noon cast, flagged — the Human D
 chart is withheld (hour-sensitive), and house/varga layers carry the caveat. The
 system degrades honestly rather than guessing.
 
+## Gematria — the Calculator
+
+GET /api/gematria?text=…            a phrase in all 22 ciphers: value, value per word, plexenomy, and the
+                                    numogram zone its AQ comes down to
+GET /api/gematria.md?text=…         the same as Markdown: ask for it instead of counting by hand
+GET /api/gematria/ciphers           the 22 ciphers in grid order: key, name, label, family, additive
+GET /api/gematria/zones             the ten numogram zones
+GET /api/gematria/search?q=…        Search phrases. q reads three ways:
+                                      river bank         words that start with it (your own sources: containing it)
+                                      339, 204           values in grid order (AQ 339, Ordinal 204); * skips one
+                                      AQ=339, NQ=306     values by cipher name, any order
+    &targets=aq:555,standard:1000   Find completions instead: q is a starting phrase, and each result is
+                                    q + " " + an ending that brings it to EVERY target exactly
+    &letter=a|…|z|#  &words=1–10 (10 = ten or more; for completions both read the ending)
+    &from=saved,names,library,words   saved phrases, people, added books and notes, the dictionary; default all
+    &page=0  &limit=50 (≤ 200)
+    &pos=nvar                       grammar (English Wiktionary): n noun, v verb, a adjective, r adverb (also
+                                    p o d c i u f k t); several = any of them. An entry has the parts of speech
+                                    of the same entry in the dictionary; for completions, the ending's
+    &theme=tropical drinks          Closest to: the results nearest in meaning first; ≤ 80 characters, a
+                                    real word in it
+    &shelf=my-vault  &book=<id>     the added books and notes alone, one folder (or `files`, the added files)
+                                    or one book; ids from /sources and the answer's library
+    → { total, bySource, hasMore, theme?, library?, results: [{ text, ending?, kind, source, ref?, pos?,
+        close?, book?, books?, values }] }
+                                    close = how near the theme; book = {id, title, author, shelf, kind, chapter} for
+                                    a hit in a book or note (kind: pdf, epub, shelf, text or notes), books =
+                                    how many of them have it; library =
+                                    {shelves: [{id, name, found}]}, or narrowed {shelf, book?, books: [{id,
+                                    title, author, shelf, found}]}
+GET /api/gematria/sources           what the search reads, with sizes
+GET /api/gematria/meaning?word=…    a word's first Wiktionary senses: {word, pos, meanings: [[pos, gloss]],
+                                    url, license: CC BY-SA, licenseUrl}; meanings null when it has none.
+                                    Credit it as the page does: "More on Wiktionary · CC BY-SA"
+GET /api/gematria/dictionary        when the Wiktionary files were built and from what
+GET  /api/gematria/phrases          saved phrases with their values, + the values that light up
+POST /api/gematria/phrases          {text, note, tags, source: {kind, title, where, sentence}, folder, pinned, cards}
+                                    source.kind: own, book, notes, web, dream or conversation. folder = its
+                                    collection. cards: up to three cipher keys its card shows, in order;
+                                    [] = automatic. 409 + existing when the phrase is already saved (any
+                                    case or spacing)
+GET|PATCH|DELETE /api/gematria/phrases/:id   PATCH may send base = the `edited` it started from: 409 when
+                                    the phrase was changed since
+GET  /api/gematria/phrases.md|.csv|.json     exports, optional ?folder= (Inbox = in no collection) &tag=
+GET  /api/gematria/trash  ·  POST /api/gematria/trash/:id/restore
+GET|PUT /api/gematria/highlights    values of one's own to light up, a list of whole numbers (repdigits
+                                    111 … 9999 always light)
+POST /api/gematria/import           {data, dryRun}: data = this app's own .json export
+GET  /api/gematria/library          the added books and notes: files, folders, what was read, why something
+                                    wasn't, and `reading` while they are being read
+POST /api/gematria/library/files?name=…      add a PDF, EPUB, Markdown or text file: its bytes as
+                                    application/octet-stream, 200 MB at most (text files 25 MB)
+POST /api/gematria/library/folders  {path}: add a folder, such as an Obsidian vault. It is read where it is
+POST /api/gematria/library/read     read what is new or changed since the last time
+DELETE /api/gematria/library/files/:name  ·  DELETE /api/gematria/library/folders/:id
+                                    take a source out: a file's copy is deleted, a folder is left as it is.
+                                    Ask the person first
+
+Any name works in q and targets: aq, AQ, "nq primes", "Vaxen -". Accented letters count as their plain ones.
+Saved phrases live in data/gematria/, copies of added files in data/library/. Nothing is sent anywhere.
+The dictionary is Webster's 1934 word list and English Wiktionary (CC BY-SA 4.0): data/dictionary/README.md.
+
 ## Notes
 
 Computed positions are the input to a reading, not a reading. Where a birth time is

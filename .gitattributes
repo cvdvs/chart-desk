@@ -1,0 +1,2 @@
+# the dictionary's files are matched line by line: never change their line ends
+data/dictionary/** -text

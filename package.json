@@ -22,7 +22,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs && node test/calculator.mjs"
   },
   "dependencies": {
     "astronomy-engine": "2.1.19",

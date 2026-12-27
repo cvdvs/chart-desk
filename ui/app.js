@@ -312,7 +312,7 @@ function categoryExportModal(catKey, catLabel, count) {
   const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) close(); } },
     h('div', { class: 'modal', style: 'max-width:440px' },
       h('h3', {}, `Export — ${catLabel} `, h('span', { class: 'glance-varga' }, `${count} ${count === 1 ? 'person' : 'people'}`)),
-      h('p', { class: 'md-note', style: 'margin:-4px 0 14px' }, 'Everything computes here; nothing leaves the Mac.'),
+      h('p', { class: 'md-note', style: 'margin:-4px 0 14px' }, 'Everything computes here; nothing leaves this computer.'),
 
       h('div', { class: 'field' },
         h('label', {}, 'Archive — full charts, one file'),
@@ -456,7 +456,7 @@ async function importModal() {
     h('div', { class: 'modal', style: 'max-width:580px' },
       h('h3', {}, 'Import people'),
       h('p', { class: 'md-note', style: 'margin:-4px 0 12px' },
-        'Paste a list of names and birth details. A city name is enough — the app finds the coordinates and timezone. It previews before adding anything; nothing leaves the Mac.'),
+        'Paste a list of names and birth details. A city name is enough — the app finds the coordinates and timezone. It previews before adding anything; nothing leaves this computer.'),
       h('div', { class: 'bulk-acts', style: 'margin:0 0 14px' },
         h('button', { class: 'btn sm', onclick: downloadTemplate }, 'Download the blank template'),
         h('a', { href: '/import-template.md', target: '_blank', rel: 'noopener', class: 'btn sm', style: 'text-decoration:none' }, 'See the format')),
@@ -594,8 +594,10 @@ async function reorderProfile(slug, catKey, beforeSlug) {
 
 // ————— router —————
 window.addEventListener('hashchange', route);
-// a page still loading asks this before it draws: the Sky may have been opened meanwhile
+// a page still loading asks these before it draws: the Sky or the Calculator may have been opened meanwhile
 const onSky = () => location.hash === '#/sky';
+const onCalc = () => /^#\/calc(\/saved)?(\?|$)/.test(location.hash);
+const elsewhere = () => onSky() || onCalc();
 async function route() {
   $('#main').classList.remove('sky-mode');
   if (onSky()) {
@@ -603,6 +605,12 @@ async function route() {
     S.mountedSlug = null;
     renderSidebar();
     return showSky();
+  }
+  if (onCalc()) {
+    S.sel = null;
+    S.mountedSlug = null;
+    renderSidebar();
+    return showCalc();
   }
   const m = location.hash.match(/^#\/p\/([a-z0-9-]+)(?:\/([a-z-]+))?/);
   if (m) {
@@ -635,6 +643,18 @@ async function showSky() {
     });
   } catch (e) {
     if (onSky()) main.replaceChildren(h('p', { class: 'warnnote', style: 'padding:20px' }, e.message));
+  }
+}
+
+// ————— the Calculator: gematria in 22 ciphers (ui/calc.js, loaded on first visit) —————
+async function showCalc() {
+  const main = $('#main');
+  main.replaceChildren(h('p', { class: 'md-note', style: 'padding:20px' }, 'Opening the calculator…'));
+  try {
+    const { mountCalc } = await import('./calc.js');
+    if (onCalc()) await mountCalc(main, { h, api, store, toast, downloadText });
+  } catch (e) {
+    if (onCalc()) main.replaceChildren(h('p', { class: 'warnnote', style: 'padding:20px' }, e.message));
   }
 }
 
@@ -824,10 +844,10 @@ async function showHome() {
   if (!main.firstChild) main.replaceChildren(h('p', { class: 'md-note' }, 'Loading the desk…'));
   let d;
   try { d = await api('/api/dashboard' + (S.dashScope ? `?${S.dashScope}` : '')); } catch (e) {
-    if (!onSky()) main.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+    if (!elsewhere()) main.replaceChildren(h('p', { class: 'warnnote' }, e.message));
     return;
   }
-  if (onSky()) return;
+  if (elsewhere()) return;
   const tile = (n, label) => h('div', { class: 'tile' }, h('div', { class: 'tile-n' }, String(n)), h('div', { class: 'tile-l' }, label));
   // a row leads with its own mark — sign, graha, type or star — and the
   // bar takes that mark's color, so the column reads as one language
@@ -1097,10 +1117,10 @@ async function showProfile(slug) {
   if (!(cast && S.castSlug === slug && !fresh)) {
     if (!main.firstChild) main.replaceChildren(h('p', { class: 'md-note' }, 'Casting…'));
     try { cast = await api(`/api/profiles/${slug}/chart${fresh ? '?fresh=1' : ''}`); } catch (e) {
-      if (!onSky()) main.replaceChildren(h('p', { class: 'warnnote' }, `Cast failed: ${e.message}`));
+      if (!elsewhere()) main.replaceChildren(h('p', { class: 'warnnote' }, `Cast failed: ${e.message}`));
       return;
     }
-    if (onSky()) return;
+    if (elsewhere()) return;
     S.cast = cast;
     S.castSlug = slug;
     if (fresh) toast(`Recast · ${new Date().toTimeString().slice(0, 5)} — running periods updated`);
@@ -3055,6 +3075,10 @@ $('#settingsbtn').addEventListener('click', () => settingsModal());
 $('#importbtn').addEventListener('click', () => importModal());
 $('#skylink').addEventListener('click', () => {
   location.hash = '#/sky';
+  $('#side').classList.remove('open');
+});
+$('#calclink').addEventListener('click', () => {
+  location.hash = '#/calc';
   $('#side').classList.remove('open');
 });
 $('#dashlink').addEventListener('click', () => {

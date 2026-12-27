@@ -327,6 +327,34 @@ static NSString *const kThemeBridge =
     return nil;
 }
 
+// confirm(): without this a WKWebView answers "no" by itself, and Delete would do
+// nothing.
+- (void)webView:(WKWebView *)w
+    runJavaScriptConfirmPanelWithMessage:(NSString *)message
+    initiatedByFrame:(WKFrameInfo *)frame
+    completionHandler:(void (^)(BOOL))done {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = message;
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse answer) {
+        done(answer == NSAlertFirstButtonReturn);
+    }];
+}
+
+// A file field (Add files, Import…): a WKWebView has no file panel of its own,
+// so the window shows one. Which kinds of file are fine, the page says itself.
+- (void)webView:(WKWebView *)w
+    runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+    initiatedByFrame:(WKFrameInfo *)frame
+    completionHandler:(void (^)(NSArray<NSURL *> *))done {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse answer) {
+        done(answer == NSModalResponseOK ? panel.URLs : nil);
+    }];
+}
+
 - (void)webView:(WKWebView *)w
     decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))done {
