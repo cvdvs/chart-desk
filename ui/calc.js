@@ -259,23 +259,22 @@ export async function mountCalc(main, deps) {
     noteIn.value = p.note ?? '';
     const known = [...new Set(S.saved.flatMap((x) => x.tags))].sort();
     let tags = [...(p.tags ?? preset.tags ?? [])];
-    const tagBox = h('div', { class: 'tag-pick' });
     const newTag = h('input', { type: 'text', placeholder: 'new tag', autocomplete: 'off' });
-    const drawTags = () => fill(tagBox,
-      ...[...new Set([...known, ...tags])].sort().map((t) => h('button', {
+    const tagBox = h('div', { class: 'tag-pick' }, newTag);
+    const drawTags = () => {   // around the field, which keeps the focus and what is being typed in it
+      for (const b of tagBox.querySelectorAll('button')) b.remove();
+      newTag.before(...[...new Set([...known, ...tags])].sort().map((t) => h('button', {
         type: 'button', class: 'pill' + (tags.includes(t) ? ' on' : ''),
         onclick: () => { tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]; drawTags(); keepFocus(); },
-      }, t)),
-      newTag);
+      }, t)));
+    };
+    const allTags = () => [...new Set([...tags, ...newTag.value.split(',').map((x) => x.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean)])];   // one that was typed and not entered counts too
     newTag.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ',') return;
       e.preventDefault(); e.stopPropagation();
-      addTag(); drawTags(); newTag.focus();
+      tags = allTags(); newTag.value = '';
+      drawTags();
     });
-    const addTag = () => {
-      for (const t of newTag.value.split(',').map((x) => x.trim().replace(/\s+/g, ' ').toLowerCase())) if (t && !tags.includes(t)) tags.push(t);
-      newTag.value = '';
-    };
     drawTags();
     const folders = [...new Set(S.saved.map((x) => x.folder).filter(Boolean))].sort();
     const folderIn = h('input', { type: 'text', value: p.folder ?? preset.folder ?? '', placeholder: 'None', list: 'calc-folders' });
@@ -318,15 +317,19 @@ export async function mountCalc(main, deps) {
     drawCards();
     const err = h('p', { class: 'warnnote', role: 'status', hidden: '' });
     const say = (...what) => { err.hidden = false; fill(err, ...what); err.scrollIntoView({ block: 'nearest' }); };
+    // a question waits to be read: the second half of a double press comes too soon to be its answer
+    let askedAt = -Infinity, leaveAt = -Infinity;
+    const ask = (...what) => { askedAt = performance.now(); say(...what); };
+    const justNow = (t) => performance.now() - t < 1000;
 
     const read = () => ({
-      text: textIn.value, note: noteIn.value, tags: [...tags], folder: folderIn.value.trim(), pinned: pinIn.checked, cards: [...cards],
+      text: textIn.value, note: noteIn.value, tags: allTags(), folder: folderIn.value.trim(), pinned: pinIn.checked, cards: [...cards],
       kind: kindSel.value, title: titleIn.value, where: whereIn.value, sentence: sentIn.value,
     });
     const write = (f) => {
       textIn.value = f.text; noteIn.value = f.note; folderIn.value = f.folder; pinIn.checked = f.pinned;
       kindSel.value = f.kind; titleIn.value = f.title; whereIn.value = f.where; sentIn.value = f.sentence;
-      tags = [...f.tags]; cards = [...f.cards];
+      tags = [...f.tags]; newTag.value = ''; cards = [...f.cards];
       drawTags(); drawLive(); drawCards();
     };
     let was = read();
@@ -337,15 +340,19 @@ export async function mountCalc(main, deps) {
       return beside.length ? `, except that ${beside.join(', and ')}` : '';
     };
     const asFields = (x) => ({ text: x.text, note: x.note, tags: x.tags, folder: x.folder, pinned: x.pinned, cards: x.cards ?? [], ...x.source });
-    let busy = false;
+    let busy = false, sent = null;   // sent: what a save held whose answer never came
+    const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : JSON.stringify(v));
     const submit = async () => {
-      if (busy) return;
-      addTag(); drawTags();   // one that was typed and not entered counts too
+      if (busy || justNow(askedAt)) return;
       const f = read(), { kind, title, where, sentence, ...rest } = f, body = { ...rest, source: { kind, title, where, sentence } };
       busy = true;
       try {
         const r = await fetch(`/api/gematria/phrases${existing ? `/${existing.id}` : ''}`, { method: existing ? 'PATCH' : 'POST', headers: JSON_H, body: JSON.stringify(existing ? { ...body, base } : body) });
-        const out = await r.json().catch(() => ({}));
+        const out = await r.json().catch(() => ({})), there = out.current ?? out.existing;
+        if (r.status === 409 && sent && there && Object.keys(sent).every((k) => tidy(sent[k]) === tidy(asFields(there)[k]))) {   // that save had arrived: this one goes on from it
+          existing = there; base = there.edited; was = sent; sent = null; busy = false;
+          return submit();
+        }
         if (r.status === 409 && out.existing) {
           say(`Already saved as “${out.existing.text}”. `, h('button', { class: 'btn sm', onclick: () => {
             close();
@@ -353,31 +360,38 @@ export async function mountCalc(main, deps) {
           } }, 'Open it'));
         } else if (r.status === 409 && out.current) {
           base = out.current.edited;
-          say(`This phrase was changed in another window too. The fields now hold both versions${lay(was, read(), asFields(out.current))}. Look them over and press Save again.`);
+          ask(`This phrase was changed in another window too. The fields now hold both versions${lay(was, read(), asFields(out.current))}. Look them over and press Save again.`);
         } else if (r.status === 404 && existing) {
           existing = null;
-          say('This phrase was deleted in another window. Press Save again to save it as a new one.');
+          ask('This phrase was deleted in another window. Press Save again to save it as a new one.');
         } else if (!r.ok) throw new Error(out.error ?? `Chart Desk answered with an error (${r.status}).`);
         else {
+          sent = null;
           if (!existing) store.set('cd-calc-source', { kind, title, where });
-          if (!same(read(), f) || newTag.value.trim()) {   // more was typed while it was being saved
-            existing = out; base = out.edited; was = f; busy = false;
-            return submit();
+          if (modal.isConnected && !same(read(), f)) {   // still typing: the dialog stays
+            existing = out; base = out.edited; was = f;
+            say('Saved, without what you changed just now. Press Save again to keep that too.');
+          } else {
+            close();
+            toast(!existing && f.folder ? `Saved to ${f.folder}` : 'Saved');
           }
-          close();
-          toast(!existing && f.folder ? `Saved to ${f.folder}` : 'Saved');
           await reload().catch(() => {});
           refresh();
         }
-      } catch (e) { say(e instanceof TypeError ? 'Not saved: Chart Desk isn’t answering. Press Save again in a moment.' : e.message); }
+      } catch (e) {
+        if (e instanceof TypeError) sent = f;
+        say(e instanceof TypeError ? 'Chart Desk isn’t answering, so this may not be saved yet. Press Save again in a moment.' : e.message);
+      }
       busy = false;
     };
     // Escape or a press outside is easy to do by accident: with something typed, the first one only says so
     let asked = null;
     const leave = () => {
-      const now = JSON.stringify([read(), newTag.value.trim()]);
-      if (now === JSON.stringify([was, '']) || now === asked) { close(); return; }
-      asked = now;
+      if (justNow(askedAt)) return;
+      const now = JSON.stringify(read());
+      if (now === asked && justNow(leaveAt)) return;
+      if (now === JSON.stringify(was) || now === asked) { close(); return; }
+      asked = now; leaveAt = performance.now();
       say('Not saved yet. ', h('button', { class: 'btn sm', onclick: () => close() }, 'Close without saving'));
     };
     const field = (label, ...kids) => h('div', { class: 'field' }, h('label', {}, label), ...kids);
@@ -408,13 +422,17 @@ export async function mountCalc(main, deps) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') once(submit);
       else if (e.key === 'Escape' && !e.isComposing) once(leave);
       else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) once(submit);
+      else if (e.key === 'Enter' && e.target.tagName === 'BUTTON' && e.repeat) e.preventDefault();
     });
-    const close = () => modal.remove();
+    const close = () => {
+      modal.remove();
+      if (sent) reload().then(() => refresh()).catch(() => {});   // it may be saved after all: the page shows what is
+    };
     document.querySelector('#modal-root').append(modal);
     noteIn.focus();
     if (typed) {
       const beside = lay(typed.was, typed.now, read());
-      if (!same(read(), was)) say(`It was saved already, and what you typed is laid over it${beside}. Press Save to keep it.`);
+      if (!same(read(), was)) ask(`It was saved already, and what you typed is laid over it${beside}. Press Save to keep it.`);
     }
   }
 
