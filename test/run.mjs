@@ -1838,7 +1838,9 @@ await new Promise((resolve) => {
       ok(r.status === 409 && r.body.current.text === 'one, from the desk' && r.body.current.at === second && read().dashaNotes.Venus.text === 'one, from the desk', 'api: a note changed elsewhere since is not written over (409, with what is there now)');
       const before = copies();
       r = await note({ key: 'Venus', text: 'one, from the desk and the phone', base: first });
-      ok(r.status === 200 && copies() === before, 'api: words only added to what is there are saved, and need no copy of the old file');
+      ok(r.status === 409 && read().dashaNotes.Venus.text === 'one, from the desk', 'api: nor when it seems to add words only: a sentence taken out elsewhere would come back');
+      r = await note({ key: 'Venus', text: 'one, from the desk and the phone', base: second });
+      ok(r.status === 200 && copies() === before, 'api: words added to the newest version are saved, and need no copy of the old file');
       r = await note({ key: 'Venus', text: 'other words', base: r.body.at });
       ok(r.status === 200 && copies() === before + 1, 'api: when words go, the old file is kept in data/history');
       for (const [was, now] of [['Paid 1000', 'Paid 100'], ['a\na\n', 'a\n'], ['banana', 'bana']]) {
@@ -1846,6 +1848,19 @@ await new Promise((resolve) => {
         r = await note({ key: 'Sun', text: now, base: '2020-01-01T00:00:00.000Z' });
         ok(r.status === 409 && read().dashaNotes.Sun.text === was, `api: ${JSON.stringify(was)} → ${JSON.stringify(now)} drops something, so an old base is refused`);
       }
+      // deleted elsewhere, and what a window that closed at once left behind
+      const t0 = Date.now(), was = (text, since) => note({ key: 'Rahu', text, base: null, since, check: true }).then((x) => x.body.saved);
+      const typed = (await note({ key: 'Rahu', text: 'typed and closed', base: null })).body.at;
+      const nowThere = [await was('typed and closed', t0), await was('never sent', t0)];
+      await note({ key: 'Rahu', text: 'typed and closed, and more', base: typed });
+      ok(await was('typed and closed', t0) && !(await was('typed and closed, never sent', t0)), 'api: words are saved, too, when more were added to them since');
+      ok((await note({ key: 'Rahu', text: 'typed', base: read().dashaNotes.Rahu.at, since: t0, check: true })).body.saved === false && (await note({ key: 'Rahu', text: '', base: read().dashaNotes.Rahu.at, since: t0, check: true })).body.saved === false && (await was('', t0)), 'api: a note cut shorter or emptied, and not saved, is not called saved');
+      await note({ key: 'Rahu', text: 'changed on the phone', base: read().dashaNotes.Rahu.at });
+      const later = [await was('typed and closed', t0), await was('typed and closed'), await was('typed and closed', Date.now() + 120_000), await was('never sent', t0)];
+      ok(nowThere.join() === 'true,false' && later.join() === 'true,false,false,false' && read().dashaNotes.Rahu.text === 'changed on the phone', `api: words that were saved once are known after they changed, words typed later are not, and asking writes nothing (${nowThere}; ${later})`);
+      await note({ key: 'Rahu', text: '', base: read().dashaNotes.Rahu.at });
+      r = await note({ key: 'Rahu', text: 'typed and closed, and more', base: typed });
+      ok(r.status === 409 && r.body.current.text === '' && r.body.current.at === null && !read().dashaNotes.Rahu && await was('typed and closed', t0) && await was('changed on the phone', t0), 'api: a note deleted elsewhere doesn’t come back by itself');
       // a version given up for the other one goes into the history
       const venus = read().dashaNotes.Venus, kept = copies();
       r = await note({ key: 'Venus', text: venus.text, base: venus.at, gaveUp: 'my own version' });

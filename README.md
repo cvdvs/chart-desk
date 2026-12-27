@@ -49,7 +49,8 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   degree, retrograde, nakshatra and pada, and when each one changes sign. Pick a date
   and it shows that day instead.
 - **Journal** — a person's life laid out along the Vimshottari dasha, period by period,
-  with room for your own note on each. The notes stay in that person's file.
+  with room for your own note on each. The notes stay in that person's file, and the
+  versions you replace are kept in `data/history`.
 - **Exports** — every view as Markdown or PDF, grouped the way the tabs are: the
   intake pack with everything, the Vedic charts, dashas, year and transits, the
   tropical natal chart, solar return and synastry, Human Design, Matrix, and

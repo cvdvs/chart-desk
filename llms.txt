@@ -171,7 +171,8 @@ GET /api/profiles/:slug/journal            the nine mahadashas from birth, each 
                                            ashtakavarga bindus, the mahadasha's tara, a sub-lord's
                                            place from the main lord. Texture, not a verdict. `loose`:
                                            notes set aside because the birth details changed and
-                                           this chart gives their years to another period (`now`).
+                                           this chart gives their years to another period (`now`),
+                                           or they come before the birth.
                                            With no birth time every date is counted from noon and
                                            can be off by years.
 GET /api/profiles/:slug/journal.md         the same, as Markdown (sub-sub-periods only where noted)
@@ -179,10 +180,12 @@ POST /api/profiles/:slug/journal/note      { key, text, base } writes one note. 
                                            lords joined by "/": Jupiter, Jupiter/Saturn,
                                            Jupiter/Saturn/Mercury. text = a string, up to 200,000
                                            characters; "" removes the note. base = the `noteAt` you
-                                           read (null for none): when the note was changed since and
-                                           your text would drop words of it, nothing is written and
-                                           the answer is a 409 with the `current` one. Send base
-                                           always; without it the note is replaced. The answer is
+                                           read (null for none): when the note was changed or
+                                           deleted since, nothing is written and the answer is a
+                                           409 with the `current` one (`at` null: deleted). Put the
+                                           two together, then send it with that `at`. Send base
+                                           always; without it the note is replaced. When words go,
+                                           the old file is kept in data/history. The answer is
                                            { key, text, at }. A note belongs to the years it was
                                            written about: one from `loose` has its first day in its
                                            key, Jupiter/Saturn@2004-03-14, and goes back to its

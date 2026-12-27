@@ -21,7 +21,7 @@ import { castAll, vargaView } from './lib/cast.mjs';
 import {
   listProfiles, getProfile, saveProfile, deleteProfile, slugify,
   categories, saveCategories, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
-  normTags, saveDashaNote,
+  normTags, saveDashaNote, noteWasSaved,
 } from './lib/profiles.mjs';
 import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd, tropicalMd } from './lib/md/format.mjs';
 import {
@@ -720,9 +720,11 @@ const server = createServer(async (req, res) => {
       // the dasha journal: one note per period, written on its own so two devices never overwrite each other's notes
       if (view === 'journal/note') {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST { key, text, base }' });
-        const { key, text, ...more } = await readBody(req, 3_000_000);   // room for a note of 200,000 characters and one given up for it
+        const { key, text, check, ...more } = await readBody(req, 3_000_000);   // room for a note of 200,000 characters and one given up for it
         const { birth } = getProfile(slug) ?? profile;                   // as it is by now
-        const { clash, ...saved } = saveDashaNote(slug, key, text, { ...more, cast: cachedCast(birth) });
+        const opts = { ...more, cast: cachedCast(birth) };
+        if (check) return send(res, 200, { saved: noteWasSaved(slug, key, text, opts) });
+        const { clash, ...saved } = saveDashaNote(slug, key, text, opts);
         if (clash) return send(res, 409, { error: 'this note was changed since', key: saved.key, current: clash });
         return send(res, 200, saved);
       }
