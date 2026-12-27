@@ -1874,6 +1874,11 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.now.text === '' && r.body.now.at === null && !read().dashaNotes.Rahu, 'api: a note deleted elsewhere doesn’t come back when it is sent again');
       r = await note({ key: 'Rahu', text: 'typed and closed, and more', base: null, mark: m('w1-3'), after: [m('w1-0'), m('w1-3')] });
       ok(r.status === 409 && r.body.current.text === '' && r.body.current.at === null && !read().dashaNotes.Rahu, 'api: nor with more words to it: the page asks');
+      r = await note({ key: 'Rahu', text: '', base: null, mark: m('w3-1'), after: [m('w3-0'), m('w3-1')] });
+      const late = await note({ key: 'Rahu', text: 'A secret I regret.', base: null, mark: m('w3-0'), after: [m('w3-0')] });
+      ok(r.status === 200 && late.status === 200 && late.body.now.text === '' && !read().dashaNotes.Rahu && await written(m('w3-0')), 'api: a version that arrives after a later one is not written any more');
+      r = await note({ key: 'Rahu', text: 'A secret I regret. More.', base: null, mark: m('w4-0'), after: [m('w3-0'), m('w4-0')] });
+      ok(r.status === 409 && r.body.current.at === null, 'api: and another window whose words go on from it is asked');
       ok((await note({ key: 'Rahu', text: 'x', mark: 7 })).status === 400 && (await note({ key: 'Rahu', text: 'x', after: ['y'.repeat(65)] })).status === 400 && !read().dashaNotes.Rahu, 'api: a mark that is not a short string is a 400');
       // a version given up for the other one goes into the history
       const venus = read().dashaNotes.Venus, kept = copies();
@@ -1890,10 +1895,21 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.key === `Saturn@${sat0}` && read().dashaNotes[`Saturn@${sat0}`].text === 'the first years, and more' && !read().dashaNotes.Saturn, 'api: words from a page with the older chart stay with those years');
       r = await note({ key: 'Saturn', text: 'other words', from: sat0, to: sat1, base: null });
       ok(r.body.text === 'the first years, and more\n\nother words', 'api: and when they differ from what is there, both are kept');
+      const page = { key: 'Saturn', from: sat0, to: sat1, base: null }, theirs = r.body.text, aside = () => read().dashaNotes[`Saturn@${sat0}`]?.text;
+      const joined = await note({ ...page, text: 'mine', mark: m('w5-0'), after: [m('w5-0')] });
+      ok(joined.body.text === `${theirs}\n\nmine` && joined.body.kept === theirs.length, 'api: the answer says which part is not from this page');
+      const again = await note({ ...page, text: 'mine', mark: m('w5-0'), after: [m('w5-0')] });
+      ok(again.body.kept === theirs.length && again.body.now.text === `${theirs}\n\nmine`, 'api: also when it is sent again');
+      await note({ ...page, text: 'mine, and more', mark: m('w5-1'), after: [m('w5-0'), m('w5-1')] });
+      const typedOn = aside();
+      await note({ ...page, text: '', mark: m('w5-2'), after: [m('w5-0'), m('w5-1'), m('w5-2')] });
+      ok(typedOn === `${theirs}\n\nmine, and more` && aside() === theirs, `api: what that page sends next changes its own part only (${JSON.stringify([typedOn, aside()])})`);
       r = await note({ key: 'Saturn', text: 'Saturn as it is now', base: null });
       ok(r.status === 200 && read().dashaNotes.Saturn.text === 'Saturn as it is now' && read().dashaNotes[`Saturn@${sat0}`].text.startsWith('the first years'), 'api: the period of the same name on the new chart has a note of its own');
       r = await note({ key: `Saturn@${sat0}`, text: '' });
       ok(r.status === 200 && !read().dashaNotes[`Saturn@${sat0}`] && read().dashaNotes.Saturn, 'api: a note set aside can be removed');
+      r = await note({ ...page, text: 'the first years, typed on', base: saturn.noteAt });
+      ok(r.status === 409 && r.body.current.at === null && !aside(), 'api: and doesn’t come back from a page that still shows it: that page asks');
       writeFileSync(file, JSON.stringify({ ...read(), dashaNotes: { ...read().dashaNotes, Ketu: 'by hand, no years', Moon: { note: 'a field we do not know' }, 'my own list': ['x'] } }, null, 2));
       const ketu = (await j('/api/profiles/tag-test-qa/journal')).body.periods.find((x) => x.key === 'Ketu');
       await patch('tag-test-qa', { birth: old.birth });

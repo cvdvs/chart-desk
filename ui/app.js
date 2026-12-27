@@ -2348,12 +2348,13 @@ function sendNote(n) {
         done = n.mark === mark;
         const is = a.now ?? a;                                          // a save that was sent again: the note as it is by now
         if (!moved) savedHere.set(n.id, { ...is, when: performance.now() });
-        if (!moved && n.period) n.period.noteAt = is.at;
+        if (n.period) n.period.noteAt = is.at;
         if (done) {
           dropNote(n);
-          if (!moved && a.now && a.now.text !== text) n.fill?.(a.now.text);
+          if (is.text !== text && (a.now || is.text)) n.fill?.(is.text);  // with what was added elsewhere
         } else {                                                        // more was typed meanwhile
-          if (n.after.includes(mark)) keepNote(n, { base: a.at, gaveUp: undefined });
+          // `kept`: another device's words stand in front of these, and this page hasn't shown them. The server knows by the marks
+          if (n.after.includes(mark)) keepNote(n, { gaveUp: undefined, ...(a.kept ? {} : { base: a.at }) });
           sendSoon(n, 900);
         }
       } else if (r.ok) throw new Error('something else answers at this address');
@@ -2410,6 +2411,8 @@ async function gatherNotes(slug = '') {
 setTimeout(() => gatherNotes(), 5000);
 setInterval(() => gatherNotes(), 30_000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const n of unsaved.values()) sendNote(n); });
+// where the browser can't keep the words for later, closing the page would lose them
+addEventListener('beforeunload', (e) => { if ([...unsaved.values()].some((n) => !n.kept && (n.clash || n.problem))) { e.preventDefault(); e.returnValue = 'unsaved'; } });
 
 function tabJournal(pane, p, at = null) {
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Opening the journal…'));
@@ -2463,7 +2466,7 @@ function tabJournal(pane, p, at = null) {
       // `both`: the other version, then this one. Otherwise this one is put aside.
       const settle = (both) => {
         const mine = n.text, from = (other) => (both ? [other, mine].filter((t) => t.trim()).join('\n\n') : other), text = from(n.clash.text);
-        given = both || !mine.trim() ? null : { text: mine, clash: n.clash, base: n.base };   // with its old base the question is asked again, in any window
+        given = both || !mine.trim() ? null : { text: mine, clash: n.clash, base: false };   // no version's: the question is asked again, in any window
         period.noteAt = n.clash.at;
         fill(text);
         keepNote(n, { text, base: n.clash.at, clash: null, gaveUp: both ? undefined : mine });
@@ -2485,6 +2488,7 @@ function tabJournal(pane, p, at = null) {
             given = null;
             show();
           })] : []));
+      if (n?.clash && !n.kept) msg.append(' This browser can’t keep your words for later, so choose before you close the page.');
       notesChanged();
     };
     const fill = (text) => { ta.value = text; put(text); };
