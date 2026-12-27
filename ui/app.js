@@ -1478,7 +1478,7 @@ function tabDashas(pane, cast) {
             h('td', { class: 'num' }, String(m.years)),
             h('td', { class: 'num' }, dt(m.start)),
             h('td', { class: 'num' }, dt(m.end)),
-            h('td', { class: 'dim' }, m.alternative ? `dual-lord · alt ${m.alternative.years}y` : ''));
+            h('td', { class: 'dim' }, m.alternative ? `counted to ${cap(m.lord)} · ${cap(m.alternative.lord)} would give ${m.alternative.years}y` : ''));
         })),
       curM ? h('div', { style: 'margin-top:10px' },
         h('p', { class: 'md-note', style: 'margin:0 0 5px' }, `Sub-periods of the running ${curM.signName} major${cd.current.sub ? ` — now in ${cd.current.sub.signName}` : ''}:`),
@@ -1489,7 +1489,7 @@ function tabDashas(pane, cast) {
               `${s.signName} ${dt(s.start)}`);
           }))) : null,
       cd.majors.some((m) => m.alternative)
-        ? h('p', { class: 'legend' }, 'Dual-lord signs (Scorpio, Aquarius): the higher-degree lord decides; the association convention stays an open question, so the alternative length is shown.')
+        ? h('p', { class: 'legend' }, 'Scorpio and Aquarius have two rulers. When both are away from the sign, the years are counted to the one with more planets beside it, Rahu and Ketu included, and on a tie to the one with the higher degree (K.N. Rao, pp. 44 and 73). The other ruler’s length is shown for comparison.')
         : null,
     );
   }

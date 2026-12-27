@@ -351,9 +351,8 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   // are counted to the other; with both at home they are 12. The engine used to
   // give 12 for one at home. The chart is his Model Horoscope Two (p. 31), with
   // Rahu in Aquarius and Saturn in Virgo, and the years are his table's
-  // (pp. 42–43). His Scorpio, 9, is left out: both its lords are away, and there he
-  // asks first which of them has company, which the engine doesn't (it takes the
-  // higher degree and reports the other).
+  // (pp. 42–43). With both lords away, the one with more planets beside it is
+  // counted to, and degree breaks a tie (pp. 44, 73).
   {
     const MODEL_TWO = { sun: [3, 7 + 23 / 60], moon: [11, 19 + 32 / 60], mars: [2, 20 + 22 / 60], mercury: [4, 2 + 24 / 60], jupiter: [11, 20 + 47 / 60], venus: [4, 18 + 33 / 60], saturn: [5, 4 + 50 / 60], rahu: [10, 17 + 33 / 60], ketu: [4, 17 + 33 / 60] };
     const yearsOf = (moved) => {
@@ -362,13 +361,16 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
       const { majors } = charaDasha({ ascSign: 5, planets: Object.values(planets), nodes: { rahu, ketu } }, { year: 1951, month: 7, day: 24 });
       return Object.fromEntries(majors.slice(0, 12).map((m) => [m.signName, m.years]));
     };
-    const { Scorpio, ...got } = yearsOf({});
-    const book = { Virgo: 1, Libra: 10, Sagittarius: 3, Capricorn: 4, Aquarius: 5, Pisces: 12, Aries: 2, Taurus: 3, Gemini: 2, Cancer: 4, Leo: 1 };
+    const got = yearsOf({});
+    const book = { Virgo: 1, Libra: 10, Scorpio: 9, Sagittarius: 3, Capricorn: 4, Aquarius: 5, Pisces: 12, Aries: 2, Taurus: 3, Gemini: 2, Cancer: 4, Leo: 1 };
     ok(JSON.stringify(got) === JSON.stringify(book), `chara: Rao's Model Horoscope Two has the years he prints, Rahu at home in Aquarius ignored (${JSON.stringify(got)})`);
     const marsHome = yearsOf({ mars: [7, 20] }).Scorpio, ketuHome = yearsOf({ ketu: [7, 5], rahu: [1, 5] }).Scorpio, bothHome = yearsOf({ mars: [7, 20], ketu: [7, 5], rahu: [1, 5] }).Scorpio;
     ok(marsHome === 9 && ketuHome === 7 && bothHome === 12, `chara: Scorpio counts to the lord that is away, 12 with both at home (${marsHome}, ${ketuHome}, ${bothHome})`);
     const satHome = yearsOf({ saturn: [10, 4], rahu: [5, 5], ketu: [11, 5] }).Aquarius, bothAqu = yearsOf({ saturn: [10, 4] }).Aquarius;
     ok(satHome === 5 && bothAqu === 12, `chara: Aquarius the same, with Saturn and Rahu (${satHome}, ${bothAqu})`);
+    // Mars is higher in degree here, and Ketu has Mercury and Venus beside it.
+    const twoToOne = yearsOf({ moon: [2, 5] }).Scorpio, twoToTwo = yearsOf({ moon: [2, 5], sun: [2, 7] }).Scorpio, outer = yearsOf({ uranus: [2, 5], neptune: [2, 7], pluto: [2, 9] }).Scorpio;
+    ok(twoToOne === 9 && twoToTwo === 7 && outer === 9, `chara: more planets beside a lord wins, a tie goes to the higher degree, the outer three don't count (${twoToOne}, ${twoToTwo}, ${outer})`);
   }
 
   // Slug validation lives at the write, not at the route — POST used to take
