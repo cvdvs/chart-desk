@@ -77,6 +77,8 @@ own text fields — without it they silently do nothing.
 
 ## Gotchas
 
+- `AppIcon.icns` has no 16 and 32 px pictures. With them, macOS 26 draws the icon small
+  inside a gray frame in Finder's lists.
 - **Ad-hoc signing is required**, not optional. An unsigned bundle is quarantined
   on Apple silicon and refuses to launch.
 - Size the web view against `contentView.bounds`, never the frame the window was
