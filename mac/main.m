@@ -157,6 +157,7 @@ static NSString *const kThemeBridge =
     self.window.titlebarAppearsTransparent = YES;
     self.window.titleVisibility = NSWindowTitleHidden;
     self.window.minSize = NSMakeSize(720, 560);
+    self.window.releasedWhenClosed = NO;   // the page outlives it by a moment, see applicationShouldTerminate
     [self.window center];
     [self.window setFrameAutosaveName:kFrameKey];
 
@@ -206,6 +207,15 @@ static NSString *const kThemeBridge =
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
+
+// Words typed a moment ago are still on their way. The page saves them once it is hidden, and WebKit
+// takes up to half a second to put its storage on disk. So the window goes at once and the app follows.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a {
+    [self.window orderOut:nil];
+    NSTimer *soon = [NSTimer timerWithTimeInterval:1.2 repeats:NO block:^(NSTimer *t) { [a replyToApplicationShouldTerminate:YES]; }];
+    [NSRunLoop.mainRunLoop addTimer:soon forMode:NSRunLoopCommonModes];
+    return NSTerminateLater;
+}
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v {
     if (!v) [self.window makeKeyAndOrderFront:nil];

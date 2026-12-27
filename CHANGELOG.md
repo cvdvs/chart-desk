@@ -11,7 +11,8 @@ New:
 - **On a date**, under Compatibility: one day read from two charts.
 - A date and time for the dashboard's sky, a button for the night theme (it was in Settings
   only), and a sidebar that hides (⌘\, or Ctrl+\).
-- On a Mac, the app's own window can pick files, and it asks before it deletes someone.
+- On a Mac, the app's own window can pick files, and it asks before it deletes someone. Run
+  `mac/build.sh` again to get it.
 
 **Chara Dasha dates can be different from the ones you had.** Three of K.N. Rao's rules now follow
 his *Predicting through Jaimini's Chara Dasha*: which way the sub-periods run (pp. 36–37), and

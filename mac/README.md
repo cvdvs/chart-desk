@@ -62,6 +62,10 @@ and the phone are untouched.
 ignores file fields, so Delete and Add files would do nothing. The window shows the
 question and the file panel for them.
 
+**Lets the last words land.** Quitting takes the window away at once and the app 1.2
+seconds later. The page saves what was just typed when it gets hidden, and WebKit needs
+up to half a second to put the page's storage on disk.
+
 **Keeps browsing out.** Any URL that is not the local server opens in the real
 browser instead of taking over the window.
 
