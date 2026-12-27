@@ -37,6 +37,14 @@ GET    /api/sky                            the sky RIGHT NOW, both zodiacs. vedi
                                            the minute), retro, speed, and stations
                                            (retroSince/directOn, or nextRetro). "What's
                                            transiting now / when does X change sign" → here.
+                                           ?at=<ISO date-time> reads any other moment,
+                                           1800–2399 (a bad or out-of-range at= is a 400).
+
+The app's Sky page (#/sky) is a planetarium over the same engine: stars, the 88
+constellations with a figure over each, the Milky Way, the planets and nodes, both
+zodiacs and the 27 nakshatras, for any place and moment or over someone's birth. It is
+drawn in the browser, so it has no route of its own. Its star data is ui/sky/*.json
+(built from d3-celestial, BSD-3-Clause, by scripts/build-sky-data.mjs).
 
 Profiles live as plain JSON in data/profiles/<slug>.json — agents with filesystem
 access may read/write them directly; the server reads fresh from disk each request.
@@ -94,8 +102,9 @@ GET /api/profiles/:slug/transits?on=2026-11-28
                                            Sati, dated from Saturn's actual sign changes (12th,
                                            1st, 2nd from the Moon; a retrograde step back out
                                            counts inside it, so phases can overlap). `on`
-                                           defaults to today. (It is `on`, not `date`: on
-                                           /api/cast, `date` is the birth date.)
+                                           defaults to today and takes 1800–2399 (400 outside).
+                                           (It is `on`, not `date`: on /api/cast, `date` is the
+                                           birth date.)
 GET /api/profiles/:slug/transits.md        the same, as Markdown
 GET /api/profiles/:slug/compatibility?with=<slug>
                                            Ashtakoota (the 36-point guna milan of the two sidereal
@@ -125,6 +134,43 @@ GET /api/profiles/:slug/compatibility?with=<slug>
                                            otherwise both readings stand. `with` is
                                            required (400); an unknown slug is a 404.
 GET /api/profiles/:slug/compatibility.md?with=<slug>   the same, as Markdown
+GET /api/profiles/:slug/compatibility/on?with=<slug>&date=YYYY-MM-DD
+                                           two people on one date (noon UTC; no date = now): each
+                                           one's dasha chain (`people.a|b.chain`: md, ad and pd with
+                                           their dates) and Sade Sati phase; `links`, where the two
+                                           charts touch (a planet or lagna within 4° across the
+                                           charts, a lagna or Moon in the other's Upapada sign);
+                                           `shared`, the transits, stations and eclipses landing
+                                           there (within 3°, eclipses 5°, on it or opposite), an
+                                           eclipse on either Upapada, the nodes on both; `hits.a|b`,
+                                           each one's own; `eclipses` within six weeks and `stations`
+                                           within two, each with both people's houses; `sky`, the
+                                           nine grahas with both people's houses. Lines use first
+                                           names, `fullName` keeps the whole one. 400 on a bad date
+                                           (1800–2399) or with no `with`, 404 on an unknown slug.
+GET /api/profiles/:slug/compatibility/on.md?with=<slug>&date=YYYY-MM-DD   the same, as Markdown
+
+## The dasha journal
+
+GET /api/profiles/:slug/journal            the nine mahadashas from birth, each with its
+                                           antardashas and their pratyantardashas. Per period:
+                                           dates, calendar span, ages, `now`, the Matrix arcana
+                                           running then (`main` = the largest share; a mahadasha
+                                           also has `opensWith`) and the person's own `note`.
+                                           Mahadashas and antardashas add the lord's `geometry`
+                                           (sign, degree, nakshatra, pada, house, dignity, chara
+                                           karaka role, bindus, the houses it rules) and `markers`
+                                           { list: [{ tone: 'ease'|'strain', text }], eases, strains }
+                                           from classical factors only: dignity, vargottama,
+                                           combustion, house, the houses the lord rules,
+                                           ashtakavarga bindus, the mahadasha's tara, a sub-lord's
+                                           place from the main lord. Texture, not a verdict.
+GET /api/profiles/:slug/journal.md         the same, as Markdown (sub-sub-periods only where noted)
+POST /api/profiles/:slug/journal/note      { key, text } writes one note. key = one to three lords
+                                           joined by "/": Jupiter, Jupiter/Saturn,
+                                           Jupiter/Saturn/Mercury. Empty text removes the note. Each
+                                           is written on its own, so two devices never overwrite
+                                           each other's. They live in the profile as `dashaNotes`.
 
 ## Tropical — the solar return and synastry
 
@@ -235,8 +281,10 @@ FIELD PATHS (used by both `where` and `columns`)
 
 GET /api/cast?date=1990-06-15&time=14:30&lat=40.7128&lon=-74.006&tz=America/New_York&place=New+York
 GET /api/cast/atlas.md?…                   same views as profiles: /api/cast/<view>
-GET /api/cast/year?…&year=2026             the timing and tropical views too (synastry and its
-                                           `with=` name a saved person to compare against)
+GET /api/cast/year?…&year=2026             the timing and tropical views too. The comparisons take
+                                           `with=`, a saved person to compare against, and
+                                           compatibility/on takes its day as `on=` here, since `date`
+                                           is the birth date. The journal is for saved people only.
 GET /api/cast/chart.svg?…&style=south&varga=9
 GET /api/cities?q=lond                     city search (GeoNames, on-device)
 
