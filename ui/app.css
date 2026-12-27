@@ -378,10 +378,12 @@ pre.codeblock {
   [data-shell="mac"] .sidebtn { top: 2px; left: 72px; height: 24px; }   /* level with the lights, which end at 63px */
   [data-shell="mac"] .side-head h1 { margin-left: 0; }                   /* there it sits in the lights' strip, above the title */
   [data-side="hidden"] .side { display: none; }
+  [data-side="hidden"] .sky-bar { padding-left: 52px; padding-top: 14px; }   /* the Sky's toolbar starts after the button */
+  [data-shell="mac"][data-side="hidden"] .sky-bar { padding-left: 112px; padding-top: 10px; }
 }
 @media (min-width: 761px) and (max-width: 1104px) {
   /* a narrow window with the sidebar away: the page starts below the button */
-  [data-side="hidden"]:not([data-shell="mac"]) .main-inner { padding-top: 56px; }
+  [data-side="hidden"]:not([data-shell="mac"]) .main-inner:not(.sky-mode) { padding-top: 56px; }
 }
 
 /* ————— phone ————— */
@@ -769,3 +771,81 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
   transition: opacity .2s;
 }
 .toast.show { opacity: 1; }
+
+/* ————— the Sky page (#/sky): a planetarium, edge to edge ————— */
+.main-inner.sky-mode { max-width: none; padding: 0; height: 100%; }
+.sky-page { display: flex; flex-direction: column; height: 100%; min-height: 360px; }
+.sky-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.sky-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sky-more { display: contents; }
+.sky-bar select[aria-label="Find"] { max-width: 150px; }
+.sky-bar input, .sky-bar select, .sky-panel input, .sky-panel select {
+  border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel);
+  padding: 4px 8px; font-size: 12.5px; color: var(--ink); outline: none; font-family: inherit;
+}
+.sky-bar input:focus, .sky-bar select:focus, .sky-panel input:focus, .sky-panel select:focus { border-color: var(--accent); }
+.sky-stepbtn { min-width: 30px; justify-content: center; font-size: 15px; line-height: 1; }
+.sky-placebtn { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sky-stage { position: relative; flex: 1; min-height: 0; background: #05080f; overflow: hidden; }
+.sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+.sky-canvas:active { cursor: grabbing; }
+.sky-layer { pointer-events: none; }   /* the two canvases under the top one: the sky, and the twinkling stars */
+.sky-status {
+  position: absolute; left: 14px; bottom: 10px; right: 14px; pointer-events: none;
+  font-size: 11.5px; color: rgba(232, 228, 214, .78); text-shadow: 0 1px 2px rgba(0, 0, 0, .7);
+}
+.sky-panel {
+  position: absolute; top: 12px; right: 12px; width: 300px; max-height: calc(100% - 52px); overflow-y: auto;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 8px;
+}
+.sky-panel[hidden] { display: none; }
+.sky-panel h4 { margin: 4px 0 0; font-size: 13px; }
+.sky-panelhead { display: flex; align-items: center; gap: 8px; }
+.sky-panelhead h4 { margin: 0; flex: 1; font-size: 14px; }
+.sky-glyph { font-size: 18px; line-height: 1; }
+.sky-x { border: none; background: none; color: var(--ink-3); font-size: 20px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.sky-x:hover { color: var(--ink); }
+/* .sky-row and .sky-note are the dashboard's sky cards too: inside a panel only */
+.sky-panel .sky-row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.sky-k { color: var(--ink-3); }
+.sky-v small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.sky-checks { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.sky-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+.sky-check input { accent-color: var(--accent); }
+.sky-panel .sky-note { margin: 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.45; }
+.sky-hits { display: flex; flex-direction: column; gap: 2px; }
+.sky-hit { text-align: left; border: none; background: none; padding: 5px 6px; border-radius: 6px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+.sky-hit:hover { background: var(--chip); }
+.sky-panel .btn:disabled { opacity: .45; pointer-events: none; }
+@media (max-width: 760px) {
+  .main-inner.sky-mode { padding: 0; }
+  .sky-bar { padding: 10px 10px 8px 60px; gap: 8px; flex-flow: column nowrap; align-items: stretch; }   /* clear of the menu button */
+  /* each row scrolls by itself, edge to edge. A bar that wraps grows as wide as all its buttons, and a swipe slides the page */
+  .sky-bar > div { overflow-x: auto; scrollbar-width: none; margin-right: -10px; padding-right: 10px; }
+  .sky-bar > div::-webkit-scrollbar { display: none; }
+  .sky-bar > .sky-group { flex-wrap: nowrap; }
+  .sky-bar > .sky-group input { padding: 4px 6px; }
+  .sky-bar > .sky-group input[type="date"] { width: 8.8em; }
+  .sky-bar > .sky-group input[type="time"] { width: 5.6em; }
+  .sky-more {
+    display: flex; gap: 12px; margin-left: -50px;
+    -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+  }
+  .sky-more .sky-group { flex-wrap: nowrap; flex: none; }
+  .sky-bar select[aria-label="Find"] { max-width: 130px; }
+  .sky-bar input, .sky-bar select, .sky-panel input, .sky-panel select { font-size: 16px; }   /* under 16px iOS zooms */
+  .sky-bar :is(.btn, input, select), .sky-panel :is(.btn, select, .sky-check, .sky-hit) { min-height: 44px; }   /* a fingertip */
+  .sky-panel input:not([type="checkbox"]) { min-height: 44px; }
+  .sky-bar .sky-stepbtn, .sky-panel .sky-x { min-width: 44px; min-height: 44px; }
+  .sky-panel .sky-x { margin: -12px -14px -12px 0; }
+  .sky-checks { gap: 0; }
+  .sky-panel {
+    top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 50%;
+    border-radius: 14px 14px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .sky-status { bottom: calc(8px + env(safe-area-inset-bottom)); font-size: 11px; }
+}

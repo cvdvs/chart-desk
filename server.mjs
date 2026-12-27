@@ -73,7 +73,7 @@ const cityFetcher = async (url) => {
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
@@ -579,8 +579,14 @@ const server = createServer(async (req, res) => {
     }
 
     // ————— the sky right now: both zodiacs, each body's stay —————
+    // ?at=<ISO date-time> reads any other moment (the Sky page, the dashboard's date fields)
     if (path === '/api/sky') {
-      return send(res, 200, skyNow());
+      const a = q.get('at');
+      if (a === null) return send(res, 200, skyNow());
+      const at = new Date(a);
+      const y = at.getUTCFullYear();
+      if (Number.isNaN(+at) || y < 1800 || y > 2399) throw new Error('bad at= : want an ISO date-time between 1800 and 2399');
+      return send(res, 200, skyNow(at));
     }
 
     // ————— bulk export: many people at once —————

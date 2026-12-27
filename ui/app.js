@@ -588,7 +588,16 @@ async function reorderProfile(slug, catKey, beforeSlug) {
 
 // ————— router —————
 window.addEventListener('hashchange', route);
+// a page still loading asks this before it draws: the Sky may have been opened meanwhile
+const onSky = () => location.hash === '#/sky';
 async function route() {
+  $('#main').classList.remove('sky-mode');
+  if (onSky()) {
+    S.sel = null;
+    S.mountedSlug = null;
+    renderSidebar();
+    return showSky();
+  }
   const m = location.hash.match(/^#\/p\/([a-z0-9-]+)(?:\/([a-z-]+))?/);
   if (m) {
     S.sel = m[1];
@@ -603,6 +612,23 @@ async function route() {
     S.sel = null;
     renderSidebar();
     showHome();
+  }
+}
+
+// ————— the Sky page: a planetarium (ui/sky.js, loaded on first visit) —————
+async function showSky() {
+  const main = $('#main');
+  main.classList.add('sky-mode');
+  main.replaceChildren(h('p', { class: 'md-note', style: 'padding:20px' }, 'Opening the sky…'));
+  try {
+    const { mountSky } = await import('./sky.js');
+    if (!onSky()) return;
+    await mountSky(main, {
+      h, api, store, toast, SIGN_LIST, SIGN_GLYPHS, signColor, SYMBOL_FONT, placeLabel, dms,
+      PLANET_COLOR: SKY_COLOR, PLANET_GLYPH: SKY_GLYPH, PLANET_LABELS, profiles: () => S.profiles,
+    });
+  } catch (e) {
+    if (onSky()) main.replaceChildren(h('p', { class: 'warnnote', style: 'padding:20px' }, e.message));
   }
 }
 
@@ -749,9 +775,10 @@ async function showHome() {
   if (!main.firstChild) main.replaceChildren(h('p', { class: 'md-note' }, 'Loading the desk…'));
   let d;
   try { d = await api('/api/dashboard' + (S.dashScope ? `?${S.dashScope}` : '')); } catch (e) {
-    main.replaceChildren(h('p', { class: 'warnnote' }, e.message));
+    if (!onSky()) main.replaceChildren(h('p', { class: 'warnnote' }, e.message));
     return;
   }
+  if (onSky()) return;
   const tile = (n, label) => h('div', { class: 'tile' }, h('div', { class: 'tile-n' }, String(n)), h('div', { class: 'tile-l' }, label));
   // a row leads with its own mark — sign, graha, type or star — and the
   // bar takes that mark's color, so the column reads as one language
@@ -1021,9 +1048,10 @@ async function showProfile(slug) {
   if (!(cast && S.castSlug === slug && !fresh)) {
     if (!main.firstChild) main.replaceChildren(h('p', { class: 'md-note' }, 'Casting…'));
     try { cast = await api(`/api/profiles/${slug}/chart${fresh ? '?fresh=1' : ''}`); } catch (e) {
-      main.replaceChildren(h('p', { class: 'warnnote' }, `Cast failed: ${e.message}`));
+      if (!onSky()) main.replaceChildren(h('p', { class: 'warnnote' }, `Cast failed: ${e.message}`));
       return;
     }
+    if (onSky()) return;
     S.cast = cast;
     S.castSlug = slug;
     if (fresh) toast(`Recast · ${new Date().toTimeString().slice(0, 5)} — running periods updated`);
@@ -2724,6 +2752,10 @@ document.addEventListener('keydown', (e) => {
 syncSideBtn();
 $('#settingsbtn').addEventListener('click', () => settingsModal());
 $('#importbtn').addEventListener('click', () => importModal());
+$('#skylink').addEventListener('click', () => {
+  location.hash = '#/sky';
+  $('#side').classList.remove('open');
+});
 $('#dashlink').addEventListener('click', () => {
   location.hash = '';
   $('#side').classList.remove('open');

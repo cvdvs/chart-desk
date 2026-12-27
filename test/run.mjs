@@ -733,6 +733,28 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   const moonL = skyNow(new Date(lunar)).tropical.find((r) => r.key === 'moon');
   ok(moonL.sign === moonT.sign && Date.parse(moonL.stay.since) <= lunar && lunar < Date.parse(moonL.stay.until),
     `sky: a lunar month on, back in ${moonL.sign}, the stay is this month's (${moonL.stay.since} → ${moonL.stay.until})`);
+  // the date picker goes BACK too: next month read first, then this instant. The
+  // Moon is in the same nakshatra both times, and its nakshatra and pada exits
+  // must be this visit's, not next month's. The
+  // reference is a second copy of the module with empty caches; edges agree to
+  // the search's own precision (a minute; stations ten).
+  const fresh = await import('../lib/atlas/sky.mjs?fresh');
+  skyNow(new Date(at + 27.321661 * 86400e3));
+  const back = skyNow(AT), ref = fresh.skyNow(AT);
+  const offMin = (a, b) => (a == null && b == null ? 0 : Math.abs(Date.parse(a) - Date.parse(b)) / 60e3);
+  const badBack = [];
+  back.vedic.forEach((r, i) => {
+    const f = ref.vedic[i];
+    if (!(offMin(r.nakshatra.until, f.nakshatra.until) <= 2 && offMin(r.nakshatra.padaUntil, f.nakshatra.padaUntil) <= 2)) badBack.push(`${r.key} nakshatra`);
+  });
+  for (const z of ['vedic', 'tropical']) {
+    back[z].forEach((r, i) => {
+      const f = ref[z][i];
+      if (!(offMin(r.stay.since, f.stay.since) <= 2 && offMin(r.stay.until, f.stay.until) <= 2)) badBack.push(`${z} ${r.key} sign`);
+      for (const k of ['retroSince', 'directOn', 'nextRetro']) if (!(offMin(r[k], f[k]) <= 10)) badBack.push(`${z} ${r.key} ${k}`);
+    });
+  }
+  ok(badBack.length === 0, `sky: read a month ahead first, then today: every stay is today's (${badBack.join(', ') || 'all 20 hold'})`);
 }
 
 // ————— 6f · the Matrix age ring on the calendar —————
@@ -1131,6 +1153,291 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     'compatibility.md: the birth times, the cross-chart tables and the Upapada lines');
 }
 
+// ————— 6k · the Sky page: the planetarium's math, its catalog, its home —————
+// The page draws on astronomy-engine in the browser; ui/sky-math.js is pure
+// and runs here on the npm package, so these are the page's own numbers.
+{
+  const A = await import('astronomy-engine');
+  const { skyMath, unit, rotate, altAz, sphere, camera, project, unproject, aimAt, separation, AYANAMSA_RATE, NODE_RATE, SIDEREAL_DAY } = await import('../ui/sky-math.js');
+  const { NAKSHATRAS: SKY_NAKS, SIGN_TINTS, STEPS: SKY_STEPS, SPEEDS: SKY_SPEEDS, paceWords, playFps, loopStart, labelGrid, chooseSpot, HOLD_MS, PLEIADES, M31, drifts, driftTurn, homeFrom } = await import('../ui/sky.js');
+  // the signs' tints on the band: twelve colors, each still the color its name here says
+  {
+    const hsl = (c) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      const hue = d === 0 ? 0 : mx === r ? 60 * (((g - b) / d + 6) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+      return { h: hue, l: (mx + mn) / 2 };
+    };
+    ok(SIGN_TINTS.length === 12 && SIGN_TINTS.every(([c, w]) => /^#[0-9a-f]{6}$/i.test(c) && w > 0 && w <= 3),
+      'sky: twelve sign tints, each a color and a strength');
+    const T = SIGN_TINTS.map(([c]) => hsl(c));
+    const named = [
+      ['Aries red', (t) => (t.h >= 345 || t.h <= 15) && t.l > 0.4], ['Taurus green', (t) => t.h >= 90 && t.h <= 160],
+      ['Gemini bright yellow', (t) => t.h >= 40 && t.h <= 65 && t.l >= 0.5], ['Cancer light blue', (t) => t.h >= 195 && t.h <= 235 && t.l >= 0.7],
+      ['Leo orange', (t) => t.h >= 20 && t.h <= 40 && t.l >= 0.5], ['Virgo brown', (t) => t.h >= 15 && t.h <= 40 && t.l <= 0.5],
+      ['Libra white', (t) => t.l >= 0.9], ['Scorpio reddish brown', (t) => t.h >= 5 && t.h <= 25 && t.l <= 0.55],
+      ['Sagittarius orange-red', (t) => t.h >= 5 && t.h <= 20 && t.l >= 0.5], ['Capricorn dark brown', (t) => t.h >= 10 && t.h <= 40 && t.l <= 0.2],
+      ['Aquarius icy blue', (t) => t.h >= 180 && t.h <= 205 && t.l >= 0.75], ['Pisces deep purple', (t) => t.h >= 255 && t.h <= 290 && t.l <= 0.55],
+    ];
+    const off = named.filter(([, test], k) => !test(T[k])).map(([n]) => n);
+    ok(!off.length && Math.abs(T[3].h - T[10].h) >= 20, `sky: each sign's tint is the color it is named for, Aquarius well apart from Cancer${off.length ? ` (off: ${off.join(', ')})` : ''}`);
+  }
+  const { NAKSHATRAS } = await import('../lib/engine/ephemeris.js');
+  const M = skyMath(A);
+  const OVER = [23.18, 75.78];                   // seen from Ujjain, where the page opens
+  const moments = [new Date('2026-06-21T04:00:00Z'), new Date('1990-03-21T18:30:00Z'), new Date('2210-08-01T00:00:00Z')];
+  let worstHor = 0, worstLon = 0;
+  for (const at of moments) {
+    const fr = M.frame(at, ...OVER);
+    const pos = positions(at).bodies;
+    for (const name of M.BODIES) {
+      // where the page puts it vs the library's own horizon coordinates
+      const p = altAz(M.bodyVec(fr, name));
+      const eq = A.Equator(A.Body[name], fr.time, fr.obs, true, true);
+      const hor = A.Horizon(fr.time, fr.obs, eq.ra, eq.dec, null);
+      const v1 = unit(-p.az, p.alt), v2 = unit(-hor.azimuth, hor.altitude);
+      worstHor = Math.max(worstHor, separation(v1, v2));
+      // the panel's longitude vs the engine's tropical longitude
+      const key = name.toLowerCase();
+      if (pos[key]) worstLon = Math.max(worstLon, Math.abs(norm360(M.geoLon(fr, name) - pos[key].lon + 180) - 180) * 60);
+    }
+  }
+  ok(worstHor < 0.01, `sky page: every body sits where the library's Horizon() puts it (worst ${worstHor.toFixed(4)}°)`);
+  ok(worstLon < 0.05, `sky page: the panel's tropical longitudes are the engine's (worst ${worstLon.toFixed(3)}′)`);
+
+  // the ecliptic frame: a point at a tropical longitude comes back as that longitude
+  {
+    const fr = M.frame(moments[0], ...OVER);
+    const back = [0, 93.5, 181, 275.25, 359.9].map((L) => Math.abs(norm360(M.eclOf(fr, M.eclVec(fr, L, 0)).lon - L + 180) - 180));
+    ok(Math.max(...back) < 1e-9, 'sky page: ecliptic longitudes round-trip through the horizon frame');
+  }
+
+  // the camera: what is projected unprojects to itself; the view is not mirrored
+  {
+    const cam = camera(180, 30, 100, 1200, 800);
+    let worst = 0;
+    for (const [az, alt] of [[180, 30], [140, 10], [230, 70], [100, -10], [200, 85]]) {
+      const v = unit(-az, alt);
+      const s = project(cam, v);
+      if (s) worst = Math.max(worst, separation(v, unproject(cam, s[0], s[1])));
+    }
+    const se = project(cam, unit(-135, 20)), sw = project(cam, unit(-225, 20)), hi = project(cam, unit(-180, 60));
+    ok(worst < 1e-5 && se[0] < 600 && sw[0] > 600 && hi[1] < 400,   // 1e-5°: the acos in separation() rounds at ~1e-6
+      'sky page: projection round-trips, and facing south the southeast is on the left, the southwest right, higher is up');
+  }
+
+  // Find lays what it found clear of the detail panel: on a phone above the sheet, 0.27 of the way down; in a narrow
+  // window left of the card. aimAt() works that view out. A search for it lost its way high in the sky (up to
+  // 184 px off at 390 × 844, so a tap in the middle picked a neighbor).
+  {
+    const miss = (az, alt, fx, fy, fov, w, h) => {
+      const v = unit(-az, alt), look = aimAt(v, fx, fy, fov, w, h), at = project(camera(look.az, look.alt, fov, w, h), v);
+      return at && look.alt >= -20 && look.alt <= 90 ? Math.hypot(at[0] - fx * w, at[1] - fy * h) : Infinity;
+    };
+    const PHONES = [[320, 474], [375, 573], [390, 570], [390, 750], [430, 838], [580, 305]];   // the sky's own size, upright and on its side
+    let high = 0, rest = 0;
+    for (const az of [0, 77, 180, 291.5, 359.9]) {
+      for (const [w, h] of PHONES) for (const fov of [20, 70, 80, 100]) for (let alt = 45; alt <= 90; alt++) high = Math.max(high, miss(az, alt, 0.5, 0.27, fov, w, h));
+      for (const alt of [15, 33, 60]) rest = Math.max(rest, miss(az, alt, 0.5, 0.27, 70, 390, 750), miss(az, alt, (800 - 312) / 2 / 800, 0.5, 70, 800, 700), miss(az, alt, 0.5, 0.5, 70, 1176, 849));
+    }
+    ok(high < 1 && rest < 1, `sky page: Find lands on its spot within a pixel, from 45° up to the zenith at ${PHONES.length} phone sizes (worst ${high.toFixed(2)} px), and lower down on a phone, in a narrow and a wide window (${rest.toFixed(2)} px)`);
+  }
+
+  // the rates that carry the ayanamsa and the node between readings
+  {
+    const t1 = new Date('2026-01-01T00:00:00Z'), t2 = new Date('2027-01-01T00:00:00Z');
+    const days = (t2 - t1) / 86400e3;
+    const dAy = (ayanamsa(t2) - ayanamsa(t1)) * 3600, dAyRate = AYANAMSA_RATE * days * 3600;
+    const n1 = positions(t1).bodies.meanNode.lon, n2 = positions(t2).bodies.meanNode.lon;
+    const dNode = norm360(n2 - n1 + 180) - 180, dNodeRate = NODE_RATE * days;
+    ok(Math.abs(dAy - dAyRate) < 20 && Math.abs(dNode - dNodeRate) < 0.05,
+      `sky page: the carried rates match the engine over a year (ayanamsa ${dAy.toFixed(1)}″ vs ${dAyRate.toFixed(1)}″, node ${dNode.toFixed(3)}° vs ${dNodeRate.toFixed(3)}°)`);
+  }
+
+  // Play: from a day up the sky is shown at one time of day while the planets move on. A held frame
+  // a whole number of sidereal days on stands as the first; with its turn at its own moment it is
+  // the plain frame; and every step plays at 1× at a pace one can follow, with speeds either side.
+  {
+    const t0 = new Date('2026-10-12T20:00:00Z'), fr0 = M.frame(t0, ...OVER);
+    const stars = [[279.2347, 38.7837], [152.093, 11.9672], [24.4285, -57.2368], [37.9546, 89.2641]];   // Vega, Regulus, Achernar, Polaris
+    let drift = 0;
+    for (const n of [1, 30, 365]) {
+      const turn = new Date(+t0 + n * SIDEREAL_DAY);
+      const fr = M.frame(new Date(+turn + 0.4 * 86400e3), ...OVER, turn);     // the planets ten hours on from the held turn
+      for (const [ra, dec] of stars) drift = Math.max(drift, separation(rotate(fr0.eqjHor, unit(ra, dec)), rotate(fr.eqjHor, unit(ra, dec))));
+    }
+    let same = 0;
+    for (const at of moments) {
+      const plain = M.frame(at, ...OVER), heldAt = M.frame(at, ...OVER, at);
+      for (const name of M.BODIES) same = Math.max(same, separation(M.bodyVec(plain, name), M.bodyVec(heldAt, name)));
+    }
+    ok(drift < 0.02 && same < 1e-5,
+      `sky page: Play's held sky keeps every star where it stood, a day, a month and a year on (worst ${(drift * 3600).toFixed(1)}″), and is the plain sky when nothing is held`);
+    const DAY = 86400e3;
+    const paces = SKY_STEPS.map(([k, , len, pace]) => {
+      const heldSky = typeof len !== 'number' || len >= DAY;
+      return { k, heldSky, deg: (pace / DAY) * (heldSky ? 0.9856 : 360.9856) };   // the Sun across held stars, or the turning sky
+    });
+    const words = [['1d', 1], ['10m', 2], ['1y', 1], ['1mo', 0.25], ['1h', 8]].map(([k, x]) => paceWords(k, x)).join(' | ');
+    ok(paces.every((p) => p.deg <= (p.heldSky ? 100 : 15.1)) && SKY_SPEEDS.includes(1) && Math.min(...SKY_SPEEDS) < 1 && Math.max(...SKY_SPEEDS) > 1
+      && words === '1 day a second | 20 minutes a second | 1 year every 4 seconds | 1 month every 8 seconds | 8 hours a second',
+      `sky page: every step plays at 1× at a pace one can follow (${paces.map((p) => `${p.k} ${p.deg.toFixed(1)}°/s`).join(', ')}), slower and faster speeds either side`);
+    // on days, weeks and months, up to the speeds where it would blur, Play shows the same clock time each day, so
+    // the stars turn with the seasons: about a degree a day, and smoothly where one day's moment hands on to the next
+    {
+      const t1 = Date.UTC(2026, 9, 12, 19, 0), eq = unit(90, 0);
+      const at = (ms) => rotate(M.frame(new Date(ms), ...OVER, new Date(driftTurn(ms, t1))).eqjHor, eq);
+      const which = [['1d', 8], ['1w', 4], ['1w', 8], ['1mo', 2], ['1mo', 4], ['1y', 0.25], ['1h', 1]].map(([k, x]) => (drifts(k, x) ? 'y' : 'n')).join('');
+      const whole = [1, 30, 365].every((n) => driftTurn(t1 + n * DAY, t1) === t1 + n * DAY);
+      const month = separation(at(t1), at(t1 + 30 * DAY));
+      const seam = separation(at(t1 + 10.5 * DAY - 60e3), at(t1 + 10.5 * DAY + 60e3)), mid = separation(at(t1 + 10.2 * DAY - 60e3), at(t1 + 10.2 * DAY + 60e3));
+      ok(which === 'yynynnn' && whole && Math.abs(month - 30 * 0.98565) < 0.05 && seam < 0.01 && Math.abs(seam - mid) < 0.5 / 3600,
+        `sky page: Play turns the stars with the seasons on days, weeks to 4× and months to 2× (years and faster still), the same clock time each day, ${month.toFixed(2)}° a month, no jump between days (${(seam * 3600).toFixed(1)}″ a minute either side, ${(mid * 3600).toFixed(1)}″ mid-day)`);
+    }
+    // Play draws as often as its motion shows (a desktop view at the default zoom), and runs on
+    // past the last year by going round from where it began
+    const px = 1.5 * 425 / (2 * Math.tan(100 * Math.PI / 720)), turn = 2 * Math.PI / SIDEREAL_DAY, moon = 13.18 * Math.PI / 180 / DAY;
+    const fps = [playFps(turn, 60e3, px), playFps(turn, 150e3, px), playFps(turn, 3600e3, px), playFps(moon, DAY / 4, px)].map((x) => Math.round(x));
+    const YEAR = 365.2425 * DAY, LAST = Date.UTC(2399, 11, 31), from = Date.UTC(2026, 9, 12);
+    const rounds = [loopStart(from, YEAR / 4), loopStart(Date.UTC(2399, 11, 20), DAY), loopStart(Date.UTC(2399, 6, 1), 2 * YEAR)];
+    ok(fps.join() === '8,15,30,30' && rounds[0] === from && rounds[1] === LAST - 30 * DAY && rounds[2] === LAST - 60 * YEAR,
+      `sky page: Play draws 8 to 30 frames a second as its motion needs (1 min, 10 min at ¼×, 1 hour, 1 day at ¼×: ${fps.join(', ')}), and goes round from where it began, at least half a minute back`);
+    // a label on a moving sky keeps its spot until another truly covers it (checked a cell inside its
+    // edges), and slides off the picture's edge with its point; a new one needs all its room
+    const room = labelGrid(100, 50);
+    const grid = [room(10, 10, 20, 10), room(28, 10, 20, 10), room(28, 10, 20, 10, 4), room(90, 30, 20, 10), room(90, 30, 20, 10, 4), room(120, 30, 20, 10, 4)];
+    ok(grid.join() === 'true,false,true,false,true,true',
+      `sky page: a label keeps its place on a moving sky: a pixel or two of overlap, or the picture's edge, turn out only a new one (${grid.join(', ')})`);
+    // in Play a name moves only once the reason has lasted a moment: one the Moon races past holds its place, drawn
+    // over, one covered longer steps aside (a cover back within the moment counts from when it began), and one aside
+    // goes back once its better side has stayed free as long; at rest it moves at once. The grid can look without
+    // taking (peek), and a held name takes its room whatever is there.
+    const fakeRoom = (...free) => (j, slack) => slack === Infinity || !!free[j];
+    const HM = HOLD_MS, T0 = 1e3;
+    const moves = [
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0 }, T0, true),
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0, cover: T0, seen: T0 + HM - 34 }, T0 + HM - 1, true),
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0, cover: T0, seen: T0 + HM - 34 }, T0 + HM, true),
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0 }, T0, false),
+      chooseSpot(4, fakeRoom(1, 1, 1, 1), { k: 1 }, T0, true),
+      chooseSpot(4, fakeRoom(1, 1, 1, 1), { k: 1, free: T0 }, T0 + HM, true),
+      chooseSpot(4, fakeRoom(0, 0, 0, 0), { k: 2, cover: T0, seen: T0 + HM - 34 }, T0 + HM, true),
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0, cover: T0, seen: T0 + 100 }, T0 + HM + 50, true),
+      chooseSpot(4, fakeRoom(0, 1, 1, 1), { k: 0, cover: T0, seen: T0 + 100 }, T0 + 100 + HM, true),
+      chooseSpot(4, fakeRoom(1, 0, 1, 1), { k: 1 }, T0, true),
+      chooseSpot(4, fakeRoom(1, 0, 1, 1), { k: 1, cover: T0, seen: T0 + HM - 34, free: T0 }, T0 + HM, true),
+      chooseSpot(4, fakeRoom(1, 1, 1, 1), { k: 0 }, 9e3, true),
+    ].map((sp) => `${sp.k}${sp.cover !== undefined || sp.free !== undefined ? '*' : ''}`);
+    const look = labelGrid(100, 50);
+    const peeks = [look(10, 10, 20, 10, 0, true), look(10, 10, 20, 10, 0, true), look(10, 10, 20, 10), look(10, 10, 20, 10, 0, true), look(10, 10, 20, 10, Infinity)];
+    ok(moves.join() === '0*,0*,1,1,1*,0,-1,1,0*,1*,0,0' && peeks.join() === 'true,true,true,false,true' && HM >= 200 && HM <= 500,
+      `sky page: in Play a name waits ${HM} ms before it moves: holds its place while the Moon races past, steps aside if covered longer, goes back once its side stays free (${moves.join(' ')}; ${peeks.join(', ')})`);
+    // the Pleiades sparkle in their blue haze, every member whatever the star setting, so all nine must be in the
+    // catalog, by name, where the cluster is; the Andromeda Galaxy glows in Andromeda, about 3° long
+    const skyDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'sky');
+    const cat = new Map(JSON.parse(readFileSync(join(skyDir, 'stars.json'), 'utf8')).stars.map((st) => [st[0], st]));
+    const starNm = JSON.parse(readFileSync(join(skyDir, 'names.json'), 'utf8')).stars;
+    const sisters = PLEIADES.map((id) => starNm[id]?.[0] ?? '?');
+    const together = PLEIADES.every((id) => cat.has(id) && Math.abs(cat.get(id)[1] - 56.75) < 0.7 && Math.abs(cat.get(id)[2] - 24.12) < 0.6);
+    ok(sisters.join() === 'Alcyone,Atlas,Electra,Maia,Merope,Taygeta,Pleione,Celaeno,Asterope' && together
+      && M31[0] > 10 && M31[0] < 11 && M31[1] > 41 && M31[1] < 41.5 && 2 * M31[2] >= 2.8 && 2 * M31[2] <= 3.6,
+      `sky page: the Pleiades' nine stars are in the catalog by name, all in the cluster (${sisters.join(', ')}), and the Andromeda Galaxy glows in Andromeda, ${2 * M31[2]}° long`);
+  }
+
+  ok(JSON.stringify(SKY_NAKS) === JSON.stringify(NAKSHATRAS), 'sky page: its nakshatra names are the engine\'s');
+  const vendored = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'vendor', 'astronomy.browser.min.js'));
+  const shipped = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', 'astronomy-engine', 'astronomy.browser.min.js'));
+  ok(vendored.equals(shipped), 'sky page: the vendored browser library is byte-for-byte the npm package\'s (same engine on both sides)');
+
+  // the star catalog (built by scripts/build-sky-data.mjs from d3-celestial)
+  const skyDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'sky');
+  const J = (f) => JSON.parse(readFileSync(join(skyDir, f), 'utf8'));
+  const stars = J('stars.json').stars, names = J('names.json'), lines = J('lines.json').lines, mw = J('milkyway.json');
+  const byHip = new Map(stars.map((x) => [x[0], x]));
+  const sirius = stars[0], polaris = byHip.get(11767), vega = byHip.get(91262);
+  ok(stars.length > 4500 && sirius[0] === 32349 && stars.every((x, i) => i === 0 || x[3] >= stars[i - 1][3])
+    && Math.abs(polaris[2] - 89.26) < 0.01 && Math.abs(vega[1] - 279.23) < 0.01,
+    'sky catalog: thousands of stars, brightest first (Sirius), RA in 0–360° (Vega 279.23°), Polaris at the pole');
+  ok(Object.keys(lines).length === 88 && lines.Ser.length >= 2 && new Set(names.constellations.map((c) => c[0])).size === 88,
+    'sky catalog: 88 constellations, each with its figure (Serpens in its two halves)');
+  // each junction star lies near its own nakshatra (sidereal, at J2000)
+  const yt = Object.entries(names.yogatara);
+  const j2000 = new Date('2000-01-01T12:00:00Z'), ay2000 = ayanamsa(j2000);
+  const eqj2ect = A.Rotation_EQJ_ECT(A.MakeTime(j2000)).rot;
+  const off = yt.map(([nak, hip]) => {
+    const [, ra, dec] = byHip.get(hip);
+    const v = unit(ra, dec);
+    const e = [0, 1, 2].map((k) => eqj2ect[0][k] * v[0] + eqj2ect[1][k] * v[1] + eqj2ect[2][k] * v[2]);
+    const sid = norm360(sphere(e).lon - ay2000);
+    const i = NAKSHATRAS.indexOf(nak), lo = i * 360 / 27, hi = lo + 360 / 27;
+    return sid >= lo && sid < hi ? 0 : Math.min(Math.abs(norm360(sid - lo + 180) - 180), Math.abs(norm360(sid - hi + 180) - 180));
+  });
+  ok(yt.length === 27 && yt.every(([nak]) => NAKSHATRAS.includes(nak)) && Math.max(...off) < 13.34,
+    `sky catalog: all 27 junction stars, each within one nakshatra of its own (farthest ${Math.max(...off).toFixed(1)}° outside)`);
+  const g = Buffer.from(mw.data, 'base64');
+  const at = (l, b) => g[Math.min(mw.h - 1, Math.floor((90 - b) / (180 / mw.h))) * mw.w + Math.floor(l / (360 / mw.w)) % mw.w];
+  // just south of the center: right on it at b = +0.5 runs the dark dust lane
+  ok(mw.frame === 'galactic' && g.length === mw.w * mw.h && at(0.5, -1.5) > 200 && at(180.5, 0.5) > 20 && at(0.5, 89.5) === 0 && at(90.5, -60) === 0,
+    'sky catalog: the Milky Way map is bright at the galactic center, present at the anticenter, empty at the galactic poles');
+  ok(existsSync(join(skyDir, 'LICENSE-d3-celestial.txt')) && readFileSync(join(skyDir, 'LICENSE-d3-celestial.txt'), 'utf8').includes('Olaf Frohn'),
+    'sky catalog: the d3-celestial license travels with its data');
+
+  // the constellation figures, each pinned to its stars: the stored placement must still match its anchors
+  const figs = J('figures.json');
+  const abbrs = new Set(names.constellations.map((c) => c[0]));
+  // a WebP's own width and height (extended, lossless or lossy header)
+  const webpSize = (b) => {
+    const kind = b.toString('ascii', 12, 16);
+    if (kind === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+    if (kind === 'VP8L') { const v = b.readUInt32LE(21); return [1 + (v & 0x3fff), 1 + ((v >> 14) & 0x3fff)]; }
+    return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  };
+  const bad = [], misses = [];
+  for (const f of figs.figures) {
+    const file = join(skyDir, 'figures', f.file);
+    if (!abbrs.has(f.abbr)) bad.push(`${f.abbr}: not a constellation`);
+    if (!existsSync(file)) { bad.push(`${f.abbr}: no ${f.file}`); continue; }
+    const buf = readFileSync(file);
+    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') bad.push(`${f.abbr}: not a WebP`);
+    else if (webpSize(buf).join() !== f.size.join()) bad.push(`${f.abbr}: ${webpSize(buf).join('×')} is not ${f.size.join('×')}`);
+    if (!Array.isArray(f.map) || f.map.length !== 6 || !Array.isArray(f.center)) { bad.push(`${f.abbr}: no placement`); continue; }
+    // where the stored map puts each anchor, against its star (the gnomonic plane at the center)
+    const ra = f.center[0] * Math.PI / 180, dec = f.center[1] * Math.PI / 180;
+    const c = unit(f.center[0], f.center[1]);
+    const east = [-Math.sin(ra), Math.cos(ra), 0], north = [-Math.sin(dec) * Math.cos(ra), -Math.sin(dec) * Math.sin(ra), Math.cos(dec)];
+    const [a, b, c0, d, e, f0] = f.map;
+    const used = [];
+    for (const [hip, x, y, label, weight = 1] of f.anchors) {
+      const s = byHip.get(hip);
+      if (!s) { bad.push(`${f.abbr}: HIP ${hip} (${label}) is not in the catalog`); continue; }
+      const E = a * x + b * y + c0, N = d * x + e * y + f0;
+      const p = [0, 1, 2].map((k) => c[k] + E * east[k] + N * north[k]);
+      const miss = separation(p.map((v) => v / Math.hypot(...p)), unit(s[1], s[2]));
+      if (weight > 0) used.push(miss);
+      if (weight > 0 && miss > 8) misses.push(`${f.abbr} ${label} ${miss.toFixed(1)}°`);
+    }
+    const rms = Math.sqrt(used.reduce((t, m) => t + m * m, 0) / Math.max(1, used.length));
+    if (used.length < 3 || rms > 5) misses.push(`${f.abbr} rms ${rms.toFixed(1)}° over ${used.length}`);
+  }
+  // every one of the 88 constellations has its figure
+  const without = [...abbrs].filter((a) => !figs.figures.some((f) => f.abbr === a));
+  ok(abbrs.size === 88 && without.length === 0 && bad.length === 0,
+    `sky figures: all ${abbrs.size} constellations have a figure, each with its WebP at its stated size, every anchor a catalog star (${[...bad, ...(without.length ? [`none yet for ${without.join(' ')}`] : [])].join('; ') || 'all hold'})`);
+  ok(misses.length === 0, `sky figures: each stored placement still lays its anchors on their stars (every one within 8°, each figure within 5° rms) (${misses.join('; ') || 'all hold'})`);
+  ok(/made for this project with an image generator/.test(figs.about), 'sky figures: where the pictures come from travels with them');
+
+  // home: the place kept on this device, or Ujjain when nothing usable was kept (a bad time zone would throw while drawing)
+  {
+    const PARIS = { name: 'Paris', lat: 48.8534, lon: 2.3488, tz: 'Europe/Paris' };
+    const kept = homeFrom({ ...PARIS, extra: 1 });
+    const broken = [null, undefined, 'Paris', 7, [], {}, { ...PARIS, name: '' }, { ...PARIS, name: 5 }, { ...PARIS, lat: '48.85' }, { ...PARIS, lat: 95 },
+      { ...PARIS, lon: null }, { ...PARIS, lon: -200 }, { ...PARIS, tz: undefined }, { ...PARIS, tz: 'Mars/Olympus' }];
+    const wrong = broken.filter((b) => homeFrom(b).name !== 'Ujjain');
+    ok(JSON.stringify(kept) === JSON.stringify(PARIS) && !wrong.length,
+      `sky page: a kept home is used as it is, anything broken opens over Ujjain${wrong.length ? ` (not for ${JSON.stringify(wrong)})` : ''}`);
+  }
+}
+
 // ————— 7 · API end-to-end on a throwaway port —————
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TEST_PORT = Number(process.env.CHARTDESK_TEST_PORT ?? 4799);
@@ -1377,6 +1684,24 @@ await new Promise((resolve) => {
       r = await j('/api/sky');
       ok(r.status === 200 && r.body.vedic?.length === 9 && r.body.tropical?.length === 11
         && r.body.vedic.every((x) => x.stay?.until && x.nakshatra?.until), 'api: /api/sky — both zodiacs, every body with its stay');
+      r = await j('/api/sky?at=2020-06-20T12:00:00Z');
+      ok(r.status === 200 && r.body.at === '2020-06-20T12:00:00.000Z' && r.body.vedic.find((x) => x.key === 'sun')?.sign === 'Gemini'
+        && r.body.tropical.find((x) => x.key === 'sun')?.sign === 'Gemini' && /^2020-06-20/.test(r.body.tropical.find((x) => x.key === 'sun').stay.until),
+        'api: /api/sky?at= reads that moment (20 Jun 2020: the Sun in Gemini both ways, tropical Cancer from the solstice that day)');
+      r = await j('/api/sky?at=not-a-date');
+      ok(r.status === 400, 'api: /api/sky with a bad at= is a 400');
+      r = await j('/api/sky?at=1700-01-01T00:00:00Z');
+      ok(r.status === 400, 'api: /api/sky before 1800 is a 400');
+      {
+        const got = await Promise.all(['/sky.js', '/sky-math.js', '/vendor/astronomy.browser.min.js', '/sky/stars.json'].map((p) => fetch(base + p)));
+        ok(got.every((x) => x.status === 200) && got[0].headers.get('content-type').includes('javascript') && got[3].headers.get('content-type').includes('json'),
+          'api: the Sky page\'s files are served (its two modules, the browser library, the star catalog)');
+        const figJson = await fetch(base + '/sky/figures.json');
+        const first = figJson.ok ? (await figJson.json()).figures[0] : null;
+        const pic = first ? await fetch(base + '/sky/figures/' + first.file) : null;
+        ok(first && pic.status === 200 && pic.headers.get('content-type') === 'image/webp',
+          'api: the constellation figures are served, their pictures as image/webp (a browser that refuses to guess types still shows them)');
+      }
       // svg text carries an explicit currentColor fill (the dark-mode fix)
       r = await j('/api/profiles/tag-test-qa/chart.svg');
       ok(r.body.includes('fill:currentColor'), 'api: chart text inherits currentColor');
