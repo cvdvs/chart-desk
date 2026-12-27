@@ -311,7 +311,17 @@ const VAULT = join(QA, 'My Vault');
     ok(!early.problems.length, 'index: a note mended before the reading starts over is read');
     ok(later.problems.map((p) => p.file).join() === 'b.md' && text.includes('changed since') && !text.includes('hangs') && !mended.problems.length && readFileSync(join(dir, mended.file), 'utf8').includes('mended'), 'read again: a note that hung isn’t tried again until it changes, also after a restart');
     const full = await buildLibrary({ shelves: [{ id: 'held', name: 'Held', path: join(QA, 'Held') }], dir: join(QA, 'index5'), most: 3 });
-    ok(full.books[0].mark && full.books[0].chapters.length === 3 && full.problems.length >= 1 && full.problems.every((p) => /search is full: on this computer it holds 3 phrases/.test(p.why)) && full.problems.at(-1).file === 'c.md' && readFileSync(join(QA, 'index5', full.file), 'utf8').includes('first words of a'), 'index: when the search gets full inside a folder, the notes that fitted are found and the others are named');
+    ok(full.books[0].mark && full.books[0].chapters.length === 3 && full.problems.length === new Set(full.problems.map((p) => p.file)).size && full.problems.every((p) => /search is full: on this computer it holds 3 phrases/.test(p.why)) && full.problems.at(-1).file === 'c.md' && readFileSync(join(QA, 'index5', full.file), 'utf8').includes('first words of a'), 'index: when the search gets full inside a folder, the notes that fitted are found and the others are named');
+  }
+  // the search gets full in the middle of a book: what was read of it is found, and with more room the button reads the rest
+  {
+    put('Long/a.txt', 'One lamp. Two lamps. Three lamps. Four lamps.'); put('Long/b.txt', 'Another book.'); put('Greek/a.txt', 'Ένα φως. Δύο φως. Τρία φως. Επτά φως.'); put('Latin/a.txt', 'One lamp. Two lamp. Six lamps. Ten lamp.');
+    const dir = join(QA, 'index6'), long = (more) => buildLibrary({ shelves: [{ id: 'files', name: 'Your files', path: join(QA, 'Long'), single: true }], dir, ...more });
+    const cut = await long({ most: 2 }), text = readFileSync(join(dir, cut.file), 'utf8'), [a, b] = cut.books, still = await long({ most: 2 }), whole = await long({ retry: true });
+    ok(a.mark && a.phrases === 2 && /^Only part of it fits\. .* holds 2 phrases/.test(a.why) && !b.mark && /holds 2 phrases/.test(b.why) && /one lamp\t/i.test(text) && !/three lamps/i.test(text) && still.books[0].why === a.why
+      && whole.phrases === 5 && !whole.books.some((x) => x.why), 'index: when the search gets full inside a book, the part that fitted is found, and the button reads the rest once there is room');
+    const fits = async (name) => (await buildLibrary({ shelves: [{ id: 'x', name, path: join(QA, name), single: true }], dir: join(QA, `index ${name}`), room: 660 })).phrases;
+    ok(await fits('Latin') === 4 && await fits('Greek') === 3, 'index: letters outside the Latin alphabet count for the two bytes they take');
   }
   put('files/plain.md', '# First part\nGamma words now.'); put('files/a new one.txt', 'A newcomer sits first.'); rmSync(join(FILES, 'broken.epub'));
   const third = await build(), kept = readFileSync(join(INDEX, third.file), 'utf8');
