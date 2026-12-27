@@ -1704,6 +1704,9 @@ await new Promise((resolve) => {
         'security: tailnet origin allowed');
       ok(await rawReq('/api/health', { Host: 'mymachine.tailnet.ts.net:9443', Origin: 'https://evil.example.com' }) === 403,
         'security: foreign Origin on a valid Host still refused');
+      const machine = 'mymachine.tailnet', onPort = `${machine}.ts.net:${TEST_PORT}`;
+      ok(await rawReq('/api/profiles', { Host: onPort }) === 403 && await rawReq('/api/health', { Host: onPort, 'Sec-Fetch-Site': 'same-origin' }) === 200,
+        'security: a made-up tailnet name that comes straight to our own port is refused; over https it passes');
 
       // a text/plain POST is a CORS "simple request" — no preflight to refuse
       r = await j('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{"name":"x"}' });
@@ -1830,9 +1833,9 @@ await new Promise((resolve) => {
       }
       ok((await Promise.all(['2026-12-27', '2026-12-27T10:00Z', '2026-12-27T10:00:00.000Z', '2026-12-27T12:00:00+02:00'].map((at) => j(`/api/sky?at=${encodeURIComponent(at)}`)))).every((x) => x.status === 200 && x.body.at.startsWith('2026-12-27')), 'api: the usual ways to write a moment all read');
       const { get } = await import('node:http');   // fetch() sets these headers itself
-      const from = (site, mode, path) => new Promise((done, bad) => get(base + path, { headers: { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': mode } }, (x) => { x.resume(); done(x.statusCode); }).on('error', bad));
-      ok(await from('cross-site', 'no-cors', '/api/sky') === 403 && await from('cross-site', 'navigate', '/api/sky') === 200 && await from('same-origin', 'cors', '/api/sky') === 200
-        && await from('cross-site', 'no-cors', '/api/profiles/tag-test-qa/chart.svg') === 200, 'api: another site cannot load the API as pictures; links and a chart in a notes app still work');
+      const from = (site, dest, path) => new Promise((done, bad) => get(base + path, { headers: { 'Sec-Fetch-Site': site, 'Sec-Fetch-Dest': dest } }, (x) => { x.resume(); done(x.statusCode); }).on('error', bad));
+      ok(await from('cross-site', 'image', '/api/sky') === 403 && await from('cross-site', 'iframe', '/api/sky') === 403 && await from('cross-site', 'document', '/api/sky') === 200 && await from('same-origin', 'empty', '/api/sky') === 200
+        && await from('cross-site', 'image', '/api/profiles/tag-test-qa/chart.svg') === 200, 'api: another site cannot load the API as pictures or in frames; links and a chart in a notes app still work');
       r = await j('/api/profiles/tag-test-qa/tropical');
       ok(r.status === 200 && r.body.zodiac === 'tropical' && r.body.bodies.length === 12 && r.body.ascendant, 'api: tropical view');
       for (const svg of ['wheel.svg', 'hd.svg', 'matrix.svg']) {

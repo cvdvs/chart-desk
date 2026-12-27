@@ -87,7 +87,7 @@ const MIME = {
 // NO Access-Control-Allow-Origin. It used to be '*' here, which told every
 // website on the internet it could read these replies — and since the browser
 // doing the reading is itself on 127.0.0.1, binding to loopback protected
-// nothing. Any page in any tab could have read all 17 people's birth data.
+// nothing. Any page in any tab could have read everyone's birth data.
 // Nothing legitimate needs it: the UI is served from this same origin, app.js
 // only fetches relative paths, and curl/agents are not subject to CORS at all.
 const send = (res, code, body, type = 'application/json') => {
@@ -122,7 +122,12 @@ const TAILNET_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net(:\d+)?$/i;
 
 export function originAllowed(req) {
   const host = String(req.headers.host ?? '');
-  if (!LOOPBACK_HOSTS.has(host) && !TAILNET_HOST.test(host)) return false;
+  if (!LOOPBACK_HOSTS.has(host)) {
+    if (!TAILNET_HOST.test(host)) return false;
+    // A hostile network can point a made-up *.ts.net name at this computer. Such a page comes straight to
+    // our own port, over plain http, where a browser sends no Sec-Fetch-Site; through Tailscale it is https.
+    if (Number(host.split(':')[1] ?? 80) === PORT && !req.headers['sec-fetch-site']) return false;
+  }
   const origin = req.headers.origin;
   if (!origin || origin === 'null') return !origin;
   try { return new URL(origin).host === host; } catch { return false; }
@@ -573,10 +578,10 @@ const server = createServer(async (req, res) => {
     if (!originAllowed(req)) {
       return send(res, 403, { error: 'cross-origin request refused' });
     }
-    // A picture or script tag on another site sends no Origin. It can't read the answer, but a
+    // A picture, script or frame on another site sends no Origin. It can't read the answer, but a
     // page full of them would keep the server busy. A link here is fine, and so is a chart's
     // picture (.svg), which a notes app may show.
-    if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate' && !path.endsWith('.svg')) {
+    if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document' && !path.endsWith('.svg')) {
       return send(res, 403, { error: 'cross-site request refused' });
     }
 
