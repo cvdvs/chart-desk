@@ -54,6 +54,10 @@ const placeLabel = (c) => [c.name, c.adminName, c.countryName ?? c.country].filt
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const dms = (d) => `${Math.floor(d)}°${String(Math.floor((d % 1) * 60)).padStart(2, '0')}′`;
 const dt = (d) => new Date(d).toISOString().slice(0, 10);
+// today on the reader's own calendar (dt() gives the UTC day, a day off in the evening west of Greenwich)
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// a year being typed into a date field passes through 0002, 0020 and 0202: only the app's 1800–2399 count
+const inYears = (day) => day >= '1800' && day < '2400';
 
 // ————— state —————
 const S = { profiles: [], cats: [], sel: null, tab: 'vedic', cast: null, castSlug: null, mountedSlug: null, paneEl: null, tabsEl: null, filter: '', avatarOpts: null };
@@ -1128,7 +1132,7 @@ async function showProfile(slug) {
   renderTab(pane, p, cast);
 }
 
-// The tabs in two rows: the systems on top, and under Vedic the pages inside it
+// The tabs in two rows: the systems on top, and under Vedic and Compatibility the pages inside them
 // (the all-vargas table is the last pill on the Charts page). Compatibility and
 // Export sit apart on the right. Routes stay one key per page (#/p/<slug>/<tab>),
 // so every old link still lands.
@@ -1138,7 +1142,7 @@ const TAB_GROUPS = [
   { key: 'hd', label: 'Human Design', tabs: [['hd']] },
   { key: 'matrix', label: 'Matrix', tabs: [['matrix']] },
   { key: 'journal', label: 'Journal', tabs: [['journal']] },
-  { key: 'compat', label: 'Compatibility', tabs: [['compat']], apart: true },
+  { key: 'compat', label: 'Compatibility', tabs: [['compat', 'Ashtakoota'], ['compat-charts', 'Each other’s charts'], ['compat-date', 'On a date']], apart: true },
   { key: 'export', label: 'Export', tabs: [['export']] },
 ];
 const groupOf = (tab) => TAB_GROUPS.find((g) => g.tabs.some(([k]) => k === tab)) ?? TAB_GROUPS[0];
@@ -1191,7 +1195,9 @@ function renderTab(pane, p, cast) {
   if (t === 'dashas') return tabDashas(pane, cast);
   if (t === 'year') return tabYear(pane, p);
   if (t === 'transits') return tabTransits(pane, p);
-  if (t === 'compat') return tabCompat(pane, p);
+  if (t === 'compat') return tabCompat(pane, p, 'match');
+  if (t === 'compat-charts') return tabCompat(pane, p, 'charts');
+  if (t === 'compat-date') return tabCompat(pane, p, 'date');
   if (t === 'tropical') return tabTropical(pane, p, cast);
   if (t === 'hd') return tabHD(pane, p, cast);
   if (t === 'matrix') return tabMatrix(pane, p, cast);
@@ -1691,7 +1697,7 @@ function tabTransits(pane, p) {
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Reading the sky…'));
   const pick = h('input', { type: 'date', value: on, min: '1800-01-01', max: '2399-12-31' });
   pick.addEventListener('change', () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(pick.value)) { on = pick.value; load(); }
+    if (inYears(pick.value)) { on = pick.value; load(); }
   });
   const bar = h('div', { class: 'scope-bar' },
     h('label', { class: 'scope-field' }, h('span', {}, 'Date'), pick),
@@ -1892,7 +1898,7 @@ const fmtPts = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const MANGAL_FROM = { lagna: 'the lagna', moon: 'the Moon', venus: 'Venus' };
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
-function tabCompat(pane, p) {
+function tabCompat(pane, p, view = 'match') {
   const holder = h('div');
   const picker = personPicker(p, 'cd-match', () => load());
   let way = 0;   // 0 = this person in the groom's place, 1 = the other person
@@ -1904,6 +1910,78 @@ function tabCompat(pane, p) {
   const load = async () => {
     const other = picker.get();
     if (!other) { holder.replaceChildren(h('p', { class: 'md-note' }, 'Add a second person to compare charts.')); return; }
+    // on a phone the notes on how things are counted fold away
+    const phone = matchMedia('(max-width: 760px)').matches;
+    const legendEl = (text) => (phone
+      ? h('details', { class: 'legend-fold' }, h('summary', {}, 'How this is counted'), h('p', { class: 'legend' }, text))
+      : h('p', { class: 'legend' }, text));
+    // ————— on a date: both people that day, and what lands where the two charts touch —————
+    const onDateCard = () => {
+      const memo = `cd-ondate-${p.slug}-${other}`;
+      const today = localDay();
+      const input = h('input', { type: 'date', value: store.get(memo, today), min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date' });
+      const body = h('div', {});
+      const dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+      const nice = (iso) => dayFmt.format(Date.parse(iso));
+      const ordOr = (n) => (n === null ? '—' : ordinal(n));
+      const glyphOf = (lord) => h('span', { class: 'sky-sym', style: `--pc:${PLANET_COLOR[lord.toLowerCase()] ?? 'var(--ink-2)'}` }, PLANET_GLYPH[lord.toLowerCase()] ?? '');
+      const person = (x) => h('div', {},
+        h('div', { class: 'pd-name' }, x.fullName ?? x.name),
+        x.chain ? h('div', { class: 'pd-chain' }, [x.chain.md.lord, x.chain.ad.lord, x.chain.pd.lord].map((l, i) => [i ? ' / ' : '', glyphOf(l), ' ', l])) : null,
+        x.chain ? h('div', { class: 'pd-when' }, `${x.chain.ad.lord} sub-period ${nice(x.chain.ad.start)} – ${nice(x.chain.ad.end)}`) : null,
+        x.chain ? h('div', { class: 'pd-when' }, `${x.chain.pd.lord} sub-sub-period ${nice(x.chain.pd.start)} – ${nice(x.chain.pd.end)}`) : null,
+        x.sadeSati ? h('div', { class: 'pd-when' }, `Sade Sati, ${x.sadeSati} phase`) : null);
+      const list = (items) => (items.length ? h('ul', { class: 'pd-list' }, items.map((x) => h('li', {}, x.text))) : h('p', { class: 'dim', style: 'margin:4px 0' }, 'Nothing within orb.'));
+      const render = (r) => {
+        const { a, b } = r.people;
+        const near = [...r.eclipses, ...r.stations].sort((x, y) => x.at.localeCompare(y.at));
+        return [
+          h('div', { class: 'pd-pair' }, person(a), person(b)),
+          h('p', { class: 'cross-title' }, 'Where it lands between the two'),
+          r.shared.length ? h('ul', { class: 'pd-list pd-shared' }, r.shared.map((x) => h('li', {}, x.text))) : h('p', { class: 'dim', style: 'margin:4px 0' }, 'Nothing lands where the two charts touch on this date.'),
+          r.links.length ? h('p', { class: 'pd-when', style: 'margin:6px 0 0' }, `Where the charts touch: ${r.links.join('; ')}.`) : null,
+          h('div', { class: 'pd-pair' },
+            h('div', {}, h('p', { class: 'cross-title' }, `${a.name} on their own`), list(r.hits.a)),
+            h('div', {}, h('p', { class: 'cross-title' }, `${b.name} on their own`), list(r.hits.b))),
+          near.length ? [h('p', { class: 'cross-title' }, 'Eclipses and stations near the date'),
+            h('ul', { class: 'pd-list' }, near.map((e) => h('li', {}, `${cap(e.label)} · ${a.name} ${ordOr(e.houses.a.fromLagna)} / ${ordOr(e.houses.a.fromMoon)} · ${b.name} ${ordOr(e.houses.b.fromLagna)} / ${ordOr(e.houses.b.fromMoon)}`)))] : null,
+          h('details', { class: 'pd-sky' }, h('summary', {}, 'The sky that day'),
+            h('table', { class: 'data' },
+              h('tr', {}, ['', 'position', a.name, b.name].map((c) => h('th', {}, c))),
+              r.sky.map((x) => h('tr', {},
+                h('td', {}, glyphOf(x.key), ' ', cap(x.key)),
+                h('td', { class: 'num' }, `${x.sign} ${Math.floor(x.deg)}°${x.retro ? ' R' : ''}`),
+                h('td', { class: 'num' }, `${ordOr(x.a.fromLagna)} / ${ordOr(x.a.fromMoon)}`),
+                h('td', { class: 'num' }, `${ordOr(x.b.fromLagna)} / ${ordOr(x.b.fromMoon)}`)))),
+            h('p', { class: 'legend' }, 'Houses from the lagna / from the Moon. Eclipses and stations list their houses the same way.')),
+          legendEl(r.rule),
+        ];
+      };
+      let seq = 0;
+      const run = async () => {
+        const mine = ++seq;
+        store.set(memo, input.value);
+        body.replaceChildren(h('p', { class: 'md-note' }, 'Reading the date…'));
+        try {
+          const r = await api(`/api/profiles/${p.slug}/compatibility/on?with=${other}&date=${input.value}`);
+          if (mine === seq) body.replaceChildren(h('div', {}, render(r)));
+        } catch (e) { if (mine === seq) body.replaceChildren(h('p', { class: 'warnnote' }, e.message)); }
+      };
+      input.addEventListener('change', () => { if (inYears(input.value)) run(); });
+      const todayBtn = h('button', { class: 'btn sm', onclick: () => { input.value = today; run(); } }, 'Today');
+      const saveBtn = h('button', {
+        class: 'btn sm', onclick: async () => {
+          try { downloadText(await (await fetch(`/api/profiles/${p.slug}/compatibility/on.md?with=${other}&date=${input.value}`)).text(), `${p.slug}-and-${other}-on-${input.value}.md`); toast('Saved to Downloads'); }
+          catch (e) { toast('Save failed: ' + e.message); }
+        },
+      }, 'Save .md');
+      run();
+      return h('div', { class: 'card', style: 'max-width:860px' },
+        h('div', { class: 'card-toolbar' }, h('h3', { style: 'margin:0' }, 'On a date'), h('span', { class: 'pd-tools' }, input, todayBtn, saveBtn)),
+        body);
+    };
+    if (view === 'date') { holder.replaceChildren(onDateCard()); return; }
+
     holder.replaceChildren(h('p', { class: 'md-note' }, 'Comparing…'));
     let m;
     try { m = await api(`/api/profiles/${p.slug}/compatibility?with=${other}`); } catch (e) {
@@ -1918,11 +1996,6 @@ function tabCompat(pane, p) {
     const fixedIdx = m.roles?.groom ? reads.findIndex((x) => x.groom === m.roles.groom) : -1;
     if (fixedIdx >= 0) way = fixedIdx;
     const first = (n) => n.split(' ')[0];
-    // on a phone the notes on how things are counted fold away
-    const phone = matchMedia('(max-width: 760px)').matches;
-    const legendEl = (text) => (phone
-      ? h('details', { class: 'legend-fold' }, h('summary', {}, 'How this is counted'), h('p', { class: 'legend' }, text))
-      : h('p', { class: 'legend' }, text));
     const saveMd = h('button', {
       class: 'btn sm',
       onclick: async () => {
@@ -1981,7 +2054,7 @@ function tabCompat(pane, p) {
         ...['lagna', 'moon', 'venus'].map((k) => h('td', { class: 'num' + (d[k]?.dosha ? ' tight' : ''), 'data-label': { lagna: 'from the lagna', moon: 'from the Moon', venus: 'from Venus' }[k] }, d[k] === null ? '—' : ordinal(d[k].house))),
         h('td', {}, d.present ? `present, from ${andList(d.from.map((k) => MANGAL_FROM[k]))}` : 'not present'));
       const mnotes = [...m.mangal.a.notes, ...m.mangal.b.notes];
-      holder.replaceChildren(
+      const cards = [
         h('div', { class: 'card scroll-x', style: 'max-width:860px' },
           h('div', { class: 'card-toolbar compat-head' }, h('h3', { style: 'margin:0' }, 'Ashtakoota', h('span', { class: 'h3-names' }, ` · ${p.name} and ${nameB}`)),
             h('span', { class: 'compat-tools', style: 'display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap' }, seg, saveMd)),
@@ -2015,7 +2088,9 @@ function tabCompat(pane, p) {
           legendEl(`${m.cross.rule} ${m.timing.rule}`)),
         h('div', { class: 'card spouse-card', style: 'max-width:860px' }, h('h3', {}, 'Upapada and Darakaraka'),
           markers(m.spouse.aOnB, p.name, nameB), markers(m.spouse.bOnA, nameB, p.name),
-          legendEl(m.spouse.rule)));
+          legendEl(m.spouse.rule)),
+      ];
+      holder.replaceChildren(...(view === 'charts' ? cards.slice(2) : cards.slice(0, 2)));
     };
     draw();
   };
@@ -2290,7 +2365,7 @@ function tabJournal(pane, p) {
       },
     }, 'Save .md');
     const rule = phone
-      ? h('details', { class: 'legend-fold jr-rule' }, h('summary', {}, 'How this is read'), h('p', { class: 'legend' }, j.rule))
+      ? h('details', { class: 'legend-fold' }, h('summary', {}, 'How this is read'), h('p', { class: 'legend' }, j.rule))
       : h('p', { class: 'legend' }, j.rule);
     holder.replaceChildren(...[   // the DOM's own replaceChildren would print a null as text
       h('div', { class: 'card-toolbar jr-toolbar', style: 'margin:0 0 4px' }, h('h3', { style: 'margin:0' }, 'Dasha journal'), save),
@@ -2322,36 +2397,56 @@ function tabExport(pane, p) {
     'human-design.md': `/api/profiles/${p.slug}/hd.svg?standalone=1`,
     'matrix.md': `/api/profiles/${p.slug}/matrix.svg?standalone=1`,
   };
-  // the exports, grouped like the tabs. A third field names a person picker:
-  // a comparison needs a second person (?with=), and the choice is the one the
-  // comparing tab remembers.
+  // the exports, grouped like the tabs. A comparison needs a second person
+  // (?with=), and the choice is the one the comparing tab remembers.
   const GROUPS = [
     ['Everything', [['atlas.md', 'The full intake pack'], ['chart', 'Full JSON']]],
     ['Vedic', [
       ['vedic.md', 'Positions, vargas, dashas, strength, chara'],
       ['dashas.md', 'Vimshottari dasha timeline (with ages)'],
-      ['year.md', 'Varshaphal — the annual chart running now'],
-      ['transits.md', 'Transits today + Sade Sati'],
+      ['year.md', 'Varshaphal — the annual chart, the one running now or any year', { year: 'year' }],
+      ['transits.md', 'Transits on a date + Sade Sati', { date: 'on' }],
     ]],
     ['Tropical', [
       ['tropical.md', 'Natal positions'],
-      ['solar-return.md', 'Solar return + profection, the year running now'],
+      ['solar-return.md', 'Solar return + profection, the one running now or any year', { year: 'year' }],
       ['synastry.md', 'Synastry', 'cd-syn'],
     ]],
     ['Human Design and Matrix', [['human-design.md', 'Human Design'], ['matrix.md', 'Matrix of Destiny']]],
     ['Journal', [['journal.md', 'Dasha journal, with your notes']]],
-    ['Compatibility', [['compatibility.md', 'Ashtakoota, Mangal dosha, and each in the other’s chart', 'cd-match']]],
+    ['Compatibility', [
+      ['compatibility.md', 'Ashtakoota, Mangal dosha, and each in the other’s chart', 'cd-match'],
+      ['compatibility/on.md', 'Both people on a date: dashas, transits, where they overlap', { pick: 'cd-match', date: 'date' }],
+    ]],
   ];
 
-  const exportRow = ([v, label, pickKey]) => {
+  // a row's third field: a person picker's key, or { pick, date, year } — the
+  // controls under the row choose who, which day or which year it exports
+  const exportRow = ([v, label, extra]) => {
     const isVedic = v === 'vedic.md';
-    const picker = pickKey ? personPicker(p, pickKey, () => { pathEl.textContent = pathOf(); }) : null;
-    const pathOf = () => `/api/profiles/${p.slug}/${v}${picker ? `?with=${picker.get()}` : ''}`;
+    const o = typeof extra === 'string' ? { pick: extra } : (extra ?? {});
+    const update = () => { pathEl.textContent = pathOf(); };
+    const picker = o.pick ? personPicker(p, o.pick, update) : null;
+    const memo = (k) => `cd-export-${p.slug}-${v}-${k}`;
+    const dateIn = o.date ? h('input', { type: 'date', value: store.get(memo('date'), localDay()), min: '1800-01-01', max: '2399-12-31' }) : null;
+    dateIn?.addEventListener('change', () => { store.set(memo('date'), dateIn.value); update(); });
+    const born = Number(String(p.birth?.date ?? '').slice(0, 4)) || new Date().getFullYear() - 80;
+    const yearIn = o.year ? h('select', {}, h('option', { value: '' }, 'the one running now'),
+      Array.from({ length: 100 }, (_, i) => born + 1 + i).map((y) => h('option', { value: String(y) }, String(y)))) : null;
+    if (yearIn) { yearIn.value = store.get(memo('year'), ''); yearIn.addEventListener('change', () => { store.set(memo('year'), yearIn.value); update(); }); }
+    const params = () => [
+      picker ? `with=${picker.get()}` : null,
+      dateIn?.value ? `${o.date}=${dateIn.value}` : null,
+      yearIn?.value ? `${o.year}=${yearIn.value}` : null,
+    ].filter(Boolean);
+    const pathOf = () => `/api/profiles/${p.slug}/${v}${params().length ? `?${params().join('&')}` : ''}`;
     const urlOf = () => `${base}${pathOf()}${isVedic ? vargaParam() : ''}`;
-    const fnameBase = () => `${p.slug}${picker ? `-and-${picker.get()}` : ''}-${v.replace('.md', '')}`;
-    const heading = () => (picker
+    const when = () => dateIn?.value || yearIn?.value || '';
+    const fnameBase = () => `${p.slug}${picker ? `-and-${picker.get()}` : ''}-${v.replace('.md', '').replace(/\//g, '-')}${when() ? `-${when()}` : ''}`;
+    const heading = () => `${picker
       ? `${p.name} and ${S.profiles.find((x) => x.slug === picker.get())?.name ?? picker.get()} — ${label}`
-      : `${p.name} — ${label}`);
+      : `${p.name} — ${label}`}${when() ? ` · ${when()}` : ''}`;
+    const imgOf = () => (IMG_FOR[v] ? `${IMG_FOR[v]}${yearIn?.value ? `&year=${yearIn.value}` : ''}` : null);
     const pathEl = h('span', { class: 'path' }, pathOf());
     const off = picker && !picker.get() ? { disabled: '' } : {};
     // Open and the path are for the desk and its agents; a phone shows the
@@ -2375,13 +2470,15 @@ function tabExport(pane, p) {
         }, 'Save'),
         v === 'chart' ? null : h('button', {
           class: 'btn sm', ...off, title: 'Download as PDF', onclick: () =>
-            exportPDF(urlOf(), IMG_FOR[v] ?? null, `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
+            exportPDF(urlOf(), imgOf(), `${fnameBase()}.pdf`, [heading(), birthLine, `Chart Desk · ${new Date().toISOString().slice(0, 10)}`]),
         }, 'PDF')),
     );
-    if (picker) {
-      return h('div', {}, row, h('div', { class: 'export-sub' },
-        picker.get() ? picker.el : h('span', { class: 'legend', style: 'margin:0' }, 'Add a second person to compare charts.')));
-    }
+    const controls = [
+      picker ? (picker.get() ? picker.el : h('span', { class: 'legend', style: 'margin:0' }, 'Add a second person to compare charts.')) : null,
+      dateIn ? h('label', { class: 'scope-field' }, h('span', {}, 'Date'), dateIn) : null,
+      yearIn ? h('label', { class: 'scope-field' }, h('span', {}, 'Year'), yearIn) : null,
+    ].filter(Boolean);
+    if (controls.length) return h('div', {}, row, h('div', { class: 'export-sub' }, controls));
     if (!isVedic) return row;
     // the varga picker sits under the Vedic row; on a phone it starts folded
     const chips = h('div', { class: 'varga-pick' });

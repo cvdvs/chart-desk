@@ -40,6 +40,8 @@ import { tropicalReturn, runningReturnYear, synastry } from './lib/atlas/tropica
 import { transitsMd, yearMd } from './lib/md/timing.mjs';
 import { compatibility } from './lib/atlas/compat.mjs';
 import { compatMd } from './lib/md/compat.mjs';
+import { pairOn } from './lib/atlas/pairdate.mjs';
+import { pairOnMd } from './lib/md/pairdate.mjs';
 import { solarReturnMd, synastryMd } from './lib/md/tropical.mjs';
 import { journalOf } from './lib/atlas/journal.mjs';
 import { journalMd } from './lib/md/journal.mjs';
@@ -301,16 +303,27 @@ function chartSvg(cast, q) {
 }
 
 /**
+ * A day from the query, read at noon UTC; now when it isn't given. The search
+ * for sign changes takes many seconds in years far from ours, and a year being
+ * typed into a date field passes through 0002 and 0020, so the app's range holds here.
+ */
+function dayOf(q, key) {
+  const d = q.get(key);
+  if (!d) return new Date();
+  const y = Number(d.slice(0, 4));
+  if (!isRealDate(d) || y < 1800 || y > 2399) throw new Error(`bad ${key}= date: want a real YYYY-MM-DD between 1800 and 2399`);
+  return new Date(`${d}T12:00:00Z`);
+}
+
+/**
  * Views that take their own query parameters: transits on a date, the
- * annual chart for a year, the tropical solar return, and synastry with a
- * second saved person. Returns true when it answered.
+ * annual chart for a year, the tropical solar return, and the comparisons
+ * with a second saved person. Returns true when it answered.
  */
 function paramView(res, view, cast, q, profile) {
   if (view === 'transits' || view === 'transits.md') {
     // `on`, not `date`: on /api/cast, `date` is already the birth date
-    const d = q.get('on');
-    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('bad on= date: want YYYY-MM-DD');
-    const t = transitsFor(cast, d ? new Date(`${d}T12:00:00Z`) : new Date());
+    const t = transitsFor(cast, dayOf(q, 'on'));
     if (view === 'transits.md') sendMd(res, transitsMd(t, profile)); else send(res, 200, t);
     return true;
   }
@@ -323,6 +336,22 @@ function paramView(res, view, cast, q, profile) {
     const m = compatibility(cast, cachedCast(other.birth), nameA, other.name, { a: profile.gender, b: other.gender });
     if (view === 'compatibility.md') sendMd(res, compatMd(m, nameA, other.name));
     else send(res, 200, { with: { slug: other.slug, name: other.name }, ...m });
+    return true;
+  }
+  if (view === 'compatibility/on' || view === 'compatibility/on.md') {
+    const slug = q.get('with');
+    if (!slug) throw new Error('with= is required: the slug of the second person');
+    const other = getProfile(slug);
+    if (!other) { notFound(res, `no profile '${slug}'`); return true; }
+    // `date` for a saved person; on /api/cast that is already the birth date, so there it is `on`
+    const at = dayOf(q, profile.slug ? 'date' : 'on');
+    // first names read better in the lines; full names when the two first names match
+    const first = (n) => n.split(' ')[0];
+    const nameA = profile.name ?? 'The first person', same = first(nameA) === first(other.name);
+    const r = pairOn(cast, cachedCast(other.birth), same || !profile.name ? nameA : first(nameA), same ? other.name : first(other.name), at);
+    r.people.a.fullName = nameA; r.people.b.fullName = other.name;
+    if (view === 'compatibility/on.md') sendMd(res, pairOnMd(r));
+    else send(res, 200, { with: { slug: other.slug, name: other.name }, ...r });
     return true;
   }
   if (view === 'year' || view === 'year.md' || view === 'year.svg') {

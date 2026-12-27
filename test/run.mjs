@@ -847,6 +847,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
       TR.solarReturnMd(tropicalReturn(cast, 2026), { name: 'QA Șțăîâ Name' }, 'America/New_York'),
       TR.synastryMd(synastry(cast, other), 'QA Șțăîâ Name', 'Other'),
       (await import('../lib/md/compat.mjs')).compatMd((await import('../lib/atlas/compat.mjs')).compatibility(cast, other, 'QA Șțăîâ Name', 'Other'), 'QA Șțăîâ Name', 'Other'),
+      (await import('../lib/md/pairdate.mjs')).pairOnMd((await import('../lib/atlas/pairdate.mjs')).pairOn(cast, other, 'QA Șțăîâ', 'Other', new Date('2023-04-25T12:00:00Z'))),
       (await import('../lib/md/journal.mjs')).journalMd((await import('../lib/atlas/journal.mjs')).journalOf(cast, { Jupiter: { text: 'notă Șțăîâ — “quoted” ’' } }), { name: 'QA Șțăîâ Name' }),
     ].join('\n').split('\n'));
   }
@@ -1485,6 +1486,56 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
   ok(placed.length === 3 && placed.every((k) => keys.includes(k)), `journal: the sample's notes are on periods of their chart (${placed.join(', ')})`);
 }
 
+// ————— 6m · two people on a date —————
+{
+  const { pairOn } = await import('../lib/atlas/pairdate.mjs');
+  const { pairOnMd } = await import('../lib/md/pairdate.mjs');
+  const one = castAll({ date: '1990-06-15', time: '14:30', lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
+  const two = castAll({ date: '1987-06-21', time: '14:35', lat: 48.8534, lon: 2.3488, tz: 'Europe/Paris' });
+  const on = (d, a = one, b = two) => pairOn(a, b, 'One', 'Two', new Date(`${d}T12:00:00Z`));
+  const r = on('2023-04-25');
+  const chain = (c) => `${c.md.lord}/${c.ad.lord}/${c.pd.lord}`;
+  ok(chain(r.people.a.chain) === 'Mercury/Venus/Moon' && chain(r.people.b.chain) === 'Moon/Sun/Rahu' && r.people.a.sadeSati === 'peak' && r.people.b.sadeSati === null,
+    `on a date: both dasha chains and Sade Sati (${chain(r.people.a.chain)}, ${r.people.a.sadeSati} · ${chain(r.people.b.chain)})`);
+  const st = (x) => x.stations.map((s) => `${s.body} ${s.turns} ${s.at}`).join(', ');
+  ok(st(r) === 'mercury retrograde 2023-04-21' && st(on('2020-09-05')) === 'mars retrograde 2020-09-09, jupiter direct 2020-09-13',
+    `on a date: the stations within two weeks, found to the day (${st(r)}; ${st(on('2020-09-05'))})`);
+  const ec = r.eclipses.map((e) => `${e.at} ${e.solar ? 'solar' : 'lunar'}`).join(', ');
+  ok(ec === '2023-04-20 solar, 2023-05-05 lunar' && Math.floor(r.eclipses[0].sun) === 5 && r.eclipses[1].kind === 'penumbral' && Math.floor(r.eclipses[1].moon) === 200,
+    `on a date: the eclipses within six weeks, the solar one at Aries 5°, the lunar one at Libra 20° (${ec})`);
+  ok(r.links.some((l) => l.startsWith('Two’s Mercury on One’s Jupiter (Gemini 23°, 0.9° apart)')) && r.links.includes('Two’s Moon is in Aries, One’s Upapada') && r.links.length === 3,
+    'on a date: where the two charts touch, a planet on a planet and a Moon in the other’s Upapada');
+  const texts = r.shared.map((x) => x.text);
+  ok(texts.includes('Mars at Gemini 21°: on Two’s Mercury (1.3°), and One’s Jupiter (0.4°), where the two charts touch')
+    && texts.includes('Rahu and Ketu are on both Upapadas at once: One’s Upapada (Aries) and Two’s Upapada (Aries)')
+    && texts.some((t) => /solar eclipse of 20 Apr 2023 at Aries 5° falls on One’s Upapada \(Aries\) and Two’s Upapada \(Aries\)$/.test(t)) && texts.length === 4,
+    'on a date: what lands between them, a transit where the charts touch, the nodes and the eclipses on the Upapadas');
+  const three = castAll({ date: '1975-11-02', time: '06:15', lat: 51.5074, lon: -0.1278, tz: 'Europe/London' });   // Upapada in Scorpio
+  ok(!on('2023-04-25', one, three).shared.some((x) => x.text.startsWith('Rahu and Ketu')), 'on a date: the nodes on one Upapada only are not an overlap');
+  // a planet that turns within two weeks is one line, its station, on the shared places and on each one's own
+  const turn = on('2020-09-05'), jup = (xs) => xs.filter((x) => x.text.startsWith('Jupiter')).map((x) => x.kind).join();
+  ok(jup(turn.shared) === 'station' && jup(turn.hits.a) === 'station' && jup(turn.hits.b) === 'station', 'on a date: a station speaks for its planet, with no second line for the plain transit');
+  ok(r.hits.b.some((x) => x.text === 'Jupiter at Aries 0°: on natal Jupiter (0°), a Jupiter return') && r.hits.a.some((x) => x.text === 'Mars at Gemini 21°: on natal Jupiter (0.4°)'),
+    'on a date: each one’s own hits, with the returns named');
+  // the same chart twice: its Mercury and Mars are 3.5° apart, so all four points are one place and one line
+  const merged = on('2023-05-01', two, two).shared.filter((x) => x.text.startsWith('Mars'));
+  ok(merged.map((x) => x.text).join(' | ') === 'Mars at Gemini 25°: on Two’s Mars (1.5°) and Mercury (2°), and One’s Mars (1.5°) and Mercury (2°), where the two charts touch',
+    `on a date: links that share a point are one place, read on one line (${merged.map((x) => x.text).join(' | ')})`);
+  const sat = r.sky.find((x) => x.key === 'saturn');
+  ok(sat.sign === 'Aquarius' && [sat.a.fromLagna, sat.a.fromMoon, sat.b.fromLagna, sat.b.fromMoon].join() === '6,1,6,11', 'on a date: the sky read from the lagna and the Moon of each');
+  const md = pairOnMd(r);
+  ok(md.startsWith('# One and Two on 2023-04-25') && md.includes('- **One:** Mercury / Venus / Moon (the Moon sub-sub-period ') && md.includes('## Where it lands between them')
+    && md.includes('| Saturn | Aquarius 10.8° | 6th / 1st | 6th / 11th |'), 'on a date: the Markdown');
+  // no birth time: no lagna and no Upapada to land on, and the Markdown shows a dash for those houses
+  const noon = castAll({ date: '1990-06-15', time: null, timeUnknown: true, lat: 40.7128, lon: -74.006, tz: 'America/New_York' });
+  const n = on('2023-04-25', noon);
+  ok(!n.shared.some((x) => x.text.includes('One’s Upapada')) && !n.links.some((l) => l.includes('One’s lagna') || l.includes('One’s Upapada')) && n.sky.every((x) => x.a.fromLagna === null && x.a.fromMoon)
+    && pairOnMd(n).includes('| Saturn | Aquarius 10.8° | — / 1st | 6th / 11th |'), 'on a date: with no birth time the lagna and the Upapada stay out');
+  // past the 120 years of dashas there is still a sky to read
+  const late = on('2200-01-01');
+  ok(late.people.a.chain === null && late.sky.length === 9 && pairOnMd(late).includes('- **One:** —'), 'on a date: past the dashas the sky is still read, with no period to name');
+}
+
 // ————— 7 · API end-to-end on a throwaway port —————
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TEST_PORT = Number(process.env.CHARTDESK_TEST_PORT ?? 4799);
@@ -1672,6 +1723,25 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body.gender === undefined, 'api: an empty gender clears it');
       r = await j('/api/profiles/tag-test-qa/compatibility?with=gender-test-qa');
       ok(r.status === 200 && r.body.roles.groom === null && /Tag Test QA has no gender set/.test(r.body.roles.why), 'api: with one gender missing, both readings again');
+      // two people on a date
+      r = await j('/api/profiles/tag-test-qa/compatibility/on?with=gender-test-qa&date=2023-04-25');
+      ok(r.status === 200 && r.body.date === '2023-04-25' && r.body.people.a.name === 'Tag' && r.body.people.b.fullName === 'Gender Test QA' && r.body.sky.length === 9 && r.body.with.slug === 'gender-test-qa',
+        'api: two people on a date, first names in the lines and full names kept');
+      r = await j('/api/profiles/tag-test-qa/compatibility/on.md?with=gender-test-qa&date=2023-04-25');
+      ok(r.status === 200 && r.body.startsWith('# Tag and Gender on 2023-04-25'), 'api: and as Markdown');
+      r = await j('/api/profiles/tag-test-qa/compatibility/on?with=gender-test-qa');
+      ok(r.status === 200 && r.body.date === new Date().toISOString().slice(0, 10), 'api: with no date it reads today');
+      for (const d of ['2020-13-45', '2023-02-30', '0002-03-04', '9999-12-31']) {
+        r = await j(`/api/profiles/tag-test-qa/compatibility/on?with=gender-test-qa&date=${d}`);
+        ok(r.status === 400, `api: a date that is not real or outside 1800 to 2399 is a 400 (${d})`);
+      }
+      r = await j('/api/profiles/tag-test-qa/compatibility/on?date=2023-04-25');
+      ok(r.status === 400, 'api: on a date without with= is a 400');
+      r = await j('/api/profiles/tag-test-qa/compatibility/on?with=nobody-here');
+      ok(r.status === 404, 'api: on a date with somebody who is not saved is a 404');
+      r = await j('/api/cast/compatibility/on?date=1990-06-15&time=14:30&lat=40.7128&lon=-74.006&tz=America/New_York&with=gender-test-qa&on=2023-04-25');
+      ok(r.status === 200 && r.body.date === '2023-04-25' && r.body.people.a.name === 'The first person' && r.body.people.a.chain.md.lord === 'Mercury',
+        'api: on /api/cast the day is on=, since date= is the birth date');
       r = await j('/api/profiles/gender-test-qa', { method: 'DELETE' });
       ok(r.status === 200, 'api: cleanup delete (gender)');
       // the dasha journal: one note at a time, kept through other edits, removed when emptied
@@ -1717,6 +1787,8 @@ await new Promise((resolve) => {
       ok(r.status === 400, 'api: a year before birth is a 400');
       r = await j('/api/profiles/river-okafor/transits?on=2026-11-28');
       ok(r.status === 200 && r.body.rows.length === 9 && r.body.sadeSati?.active, 'api: transits on a given day (Sade Sati running for an Aquarius Moon)');
+      r = await j('/api/profiles/river-okafor/transits?on=0002-03-04');
+      ok(r.status === 400, 'api: transits in a year far from ours is a 400 at once, not a long search');
       r = await j('/api/profiles/river-okafor/transits?on=nope');
       ok(r.status === 400, 'api: a bad transit date is a 400');
       r = await j('/api/profiles/river-okafor/solar-return?year=2026');

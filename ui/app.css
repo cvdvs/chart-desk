@@ -440,7 +440,7 @@ pre.codeblock {
   .export-actions .btn:not(.open) + .btn { border-left: 1px solid var(--line-2); }
   .export-sub { padding: 0 14px 12px; margin: 0; }
   .export-sub .scope-field { display: flex; flex: 1; }
-  .export-sub .scope-field select { flex: 1; min-width: 0; max-width: none; padding: 8px 10px; font-size: 14px; }
+  .export-sub .scope-field :is(select, input[type="date"]) { flex: 1; min-width: 0; min-height: 44px; max-width: none; padding: 8px 10px; font-size: 16px; }
   .varga-details { padding: 0 14px 12px; margin: 0; }
   .varga-details > summary { font-size: 11px; margin: 0; padding: 2px 0; }
   .varga-details[open] > summary { margin-bottom: 8px; }
@@ -455,7 +455,7 @@ pre.codeblock {
      Save sits beside it and the reading switch runs full width on first names;
      the koota and Mangal tables become stacked rows, so nothing scrolls sideways */
   .compat-bar .scope-field { display: flex; flex: 1; }
-  .compat-bar .scope-field select { flex: 1; min-width: 0; max-width: none; padding: 8px 10px; }
+  .compat-bar .scope-field select { flex: 1; min-width: 0; min-height: 44px; max-width: none; padding: 8px 10px; font-size: 16px; }
   .compat-head .h3-names { display: none; }
   .compat-tools { display: contents !important; }
   .compat-tools .btn { order: 1; }
@@ -612,6 +612,28 @@ td.hard { color: var(--warn); }
 .legend-fold { margin: 10px 0 0; }
 .legend-fold > summary { font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em; color: var(--ink-3); cursor: pointer; }
 .legend-fold .legend { margin-top: 6px; }
+@media (max-width: 760px) { .legend-fold > summary { padding: 15px 0; margin: -10px 0; } }
+
+/* On a date: two people, their periods that day and what lands between them */
+.pd-tools { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pd-tools input[type="date"] { padding: 5px 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; }
+.pd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin: 4px 0; }
+.pd-pair > * { min-width: 0; }
+.pd-name { font-weight: 650; font-size: 14px; }
+.pd-chain { font-size: 14px; margin: 3px 0; }
+.pd-when { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.pd-list { margin: 4px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.pd-list li { margin: 3px 0; }
+.pd-shared li::marker { color: var(--accent); }
+.pd-shared { font-size: 13.5px; }
+.pd-sky { margin: 14px 0 0; }
+.pd-sky > summary { cursor: pointer; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+@media (max-width: 760px) {
+  .pd-pair { grid-template-columns: 1fr; }
+  .pd-tools input[type="date"] { font-size: 16px; }
+  .pd-tools > * { min-height: 44px; }
+  .pd-sky > summary { padding: 15px 0; }
+}
 
 /* the dasha journal: a row of the nine mahadashas, one big card for the chosen one,
    its antardashas as single folding lines, each opening to its details and sub-periods */
@@ -709,7 +731,7 @@ td.hard { color: var(--warn); }
   .jr-pd .jr-when, .jr-pd .jr-card { grid-column: 1 / -1; }
   .jr-note, .jr-pd .jr-note { font-size: 16px; min-height: 44px; }   /* under 16px iOS zooms the page on focus */
   .jr-tabs button, .jr-toolbar .btn { min-height: 44px; }
-  .jr-pds > summary, .jr-rule > summary { padding: 15px 0; }
+  .jr-pds > summary { padding: 15px 0; }
 }
 
 /* the person form: tags in use as toggles, a box for a new one */
