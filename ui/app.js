@@ -1694,7 +1694,7 @@ function tabYear(pane, p) {
 }
 
 function tabTransits(pane, p) {
-  const today = dt(new Date());
+  const today = localDay();
   let on = today;
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Reading the sky…'));
   const pick = h('input', { type: 'date', value: on, min: '1800-01-01', max: '2399-12-31' });
@@ -1919,9 +1919,8 @@ function tabCompat(pane, p, view = 'match') {
       : h('p', { class: 'legend' }, text));
     // ————— on a date: both people that day, and what lands where the two charts touch —————
     const onDateCard = () => {
-      const memo = `cd-ondate-${p.slug}-${other}`;
-      const today = localDay();
-      const input = h('input', { type: 'date', value: store.get(memo, today), min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date' });
+      const memo = `cd-ondate-${p.slug}-${other}`;   // a day that was picked; without one the page opens on today
+      const input = h('input', { type: 'date', value: store.get(memo, localDay()), min: '1800-01-01', max: '2399-12-31', 'aria-label': 'Date' });
       const body = h('div', {});
       const dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
       const nice = (iso) => dayFmt.format(Date.parse(iso));
@@ -1962,15 +1961,14 @@ function tabCompat(pane, p, view = 'match') {
       let seq = 0;
       const run = async () => {
         const mine = ++seq;
-        store.set(memo, input.value);
         body.replaceChildren(h('p', { class: 'md-note' }, 'Reading the date…'));
         try {
           const r = await api(`/api/profiles/${p.slug}/compatibility/on?with=${other}&date=${input.value}`);
           if (mine === seq) body.replaceChildren(h('div', {}, render(r)));
         } catch (e) { if (mine === seq) body.replaceChildren(h('p', { class: 'warnnote' }, e.message)); }
       };
-      input.addEventListener('change', () => { if (inYears(input.value)) run(); });
-      const todayBtn = h('button', { class: 'btn sm', onclick: () => { input.value = today; run(); } }, 'Today');
+      input.addEventListener('change', () => { if (inYears(input.value)) { store.set(memo, input.value); run(); } });
+      const todayBtn = h('button', { class: 'btn sm', onclick: () => { store.set(memo, null); input.value = localDay(); run(); } }, 'Today');
       const saveBtn = h('button', {
         class: 'btn sm', onclick: async () => {
           try { downloadText(await (await fetch(`/api/profiles/${p.slug}/compatibility/on.md?with=${other}&date=${input.value}`)).text(), `${p.slug}-and-${other}-on-${input.value}.md`); toast('Saved to Downloads'); }
