@@ -618,7 +618,10 @@ export async function mountCalc(main, deps) {
       if (p) {
         p.cards = keys;   // counts at once: the next drag starts from it, however slow the connection
         saving = saving.then(() => api(`/api/gematria/phrases/${p.id}`, { method: 'PATCH', headers: JSON_H, body: JSON.stringify({ cards: keys }) }))
-          .then((r) => { p.edited = r.edited; toast(keys.length ? 'Card order saved with this phrase' : 'Card back to automatic'); },
+          .then((r) => {   // all of it, so the next Save starts from what is there now; the order stays the one on screen, which may be newer
+            Object.assign(p, r, { cards: p.cards }); reindex();
+            toast(keys.length ? 'Card order saved with this phrase' : 'Card back to automatic');
+          },
             async (e) => { toast(e.message); await reload().catch(() => {}); refresh(); });
       } else {
         st.cards = keys.length ? keys : null;

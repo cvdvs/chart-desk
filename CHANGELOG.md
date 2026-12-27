@@ -22,7 +22,8 @@ Dasha dates before, look them up again.
 
 Smaller things: the days you look up run from 1800 to 2399 (a birth can be earlier), small gray
 text is easier to read in both themes, a selection dragged out of a dialog no longer closes it, on
-a phone a form's message no longer hides behind its buttons, and the PDF export says so when its
-font lacks some of the letters.
+a phone a form's message no longer hides behind its buttons, the short message at the bottom no
+longer blocks a button under it, and the PDF export says so when its font lacks some of the
+letters.
 
 Your people and their files need no conversion.

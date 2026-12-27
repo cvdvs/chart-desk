@@ -917,7 +917,7 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
   background: var(--ink); color: var(--bg); border-radius: 9px;
   padding: 8px 16px; font-size: 13px; z-index: 60; opacity: 0;
-  transition: opacity .2s;
+  transition: opacity .2s; pointer-events: none;   /* seen or not, a press goes to what is under it */
 }
 .toast.show { opacity: 1; }
 

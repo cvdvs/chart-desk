@@ -171,9 +171,13 @@ new MutationObserver((changes) => {
   if (document.activeElement === document.body) back.focus({ preventScroll: true });
   else if (top && !cameFrom.get(top)) cameFrom.set(top, back);   // it opened in place of the one that closed
 }).observe(dialogs, { childList: true });
-// Escape with the focus nowhere (after a press on a dialog's own blank part, say) is meant for the one on top
+// Escape with the focus nowhere (after a press on a dialog's own blank part, say) is meant for the one on top, and
+// closes only that: what is under it listens too
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && e.target === document.body) dialogs.lastElementChild?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  const top = dialogs.lastElementChild;
+  if (e.key !== 'Escape' || e.target !== document.body || !top) return;
+  top.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  if (!top.isConnected) e.stopImmediatePropagation();
 });
 
 // ————— lightbox (click any chart → full-screen) —————
