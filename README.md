@@ -9,13 +9,13 @@ no accounts, no network calls, no analytics, nothing leaves the device.
 
 It is deliberately unbranded and utility-first: a workbench, not a product.
 
-![The Sky page: the zodiac, the planets and the constellation figures over their stars](docs/screenshots/sky.png)
+![The Sky page: the zodiac, the planets and the constellation figures over their stars](docs/screenshots/sky.webp)
 
 ![A Vedic birth chart in Chart Desk: the North Indian diamond, the at-a-glance card and the dasha bar](docs/screenshots/vedic.png)
 
 ## What it computes
 
-- **Vedic / Jyotish** — D1 through D60 divisional charts, whole-sign houses,
+- **Vedic / Jyotish** — D1 through D144 divisional charts, whole-sign houses,
   panchanga (tithi, nakshatra, yoga, karana, vara, hora), Vimshottari dasha (down
   to sub-sub-periods, with the native's age at each), Jaimini chara karakas and
   K.N. Rao Chara Dasha, dignities, aspects, arudhas, ashtakavarga.
@@ -73,7 +73,8 @@ folder such as an Obsidian vault, and it searches those too: every hit names the
 the chapter or page.
 
 What you add stays on your computer. The app reads a folder where it is and never writes to
-it, and git ignores your files and the index built from them.
+it, and git ignores your files and the index built from them. A Mac reads PDFs with what it
+already has; on Windows and Linux, install `pdftotext` first (it comes with Poppler).
 
 Scanned books have no text to read until they go through OCR.
 [obsidian-bookshelf](https://github.com/cvdvs/obsidian-bookshelf) turns ebooks and scans into
@@ -86,22 +87,27 @@ app.
 
 | | |
 |---|---|
+| ![The journal: a dasha period with its marks and a note](docs/screenshots/journal.png) | ![The Calculator with a phrase in all 22 ciphers, in dark mode](docs/screenshots/calculator.png) |
+| Journal: every period of the Vimshottari dasha, with room for a note | Calculator: a phrase in 22 ciphers, and the words that share its values |
+| ![Two people on one date: their dashas, and what lands where the charts touch](docs/screenshots/compatibility-date.png) | ![Phrases that share a value: a line from a folder of poems first, then dictionary words](docs/screenshots/calculator-books.png) |
+| Compatibility, on a date | What shares a value: your own books and notes first, then the dictionary |
 | ![The dashboard with the sky right now](docs/screenshots/dashboard.png) | ![The annual chart for one year, in dark mode](docs/screenshots/year.png) |
 | Dashboard, with every body's sign and how long it stays | The year: Varshaphal, its lagna and Muntha |
 | ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people: where the Moons agree and rub, and how long each birth time holds](docs/screenshots/compatibility.png) |
 | Transits on a date, and Sade Sati | Compatibility: where the two Moons agree and rub, both ways round |
-| ![Each person's lagna, Moon and Venus in the other's chart, D1 and D9, in dark mode](docs/screenshots/compatibility-charts.png) | ![Jaimini's Upapada and Darakaraka checked between two people](docs/screenshots/compatibility-markers.png) |
-| Each in the other's chart, D1 and D9, and how long the birth times hold | Upapada and Darakaraka: one person's lagna or Moon on the other's markers |
-| ![The Vimshottari dasha timeline with the running periods open, in dark mode](docs/screenshots/dashas.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
-| Vimshottari dashas, the running chain open | Tropical: wheel, solar return, synastry |
-| ![A Human Design bodygraph, in dark mode](docs/screenshots/human-design.png) | ![The Matrix of Destiny octagram and its age ring with dates](docs/screenshots/matrix.png) |
-| Human Design bodygraph | Matrix of Destiny, each period with its dates |
+| ![Each person's lagna, Moon and Venus in the other's chart, D1 and D9, in dark mode](docs/screenshots/compatibility-charts.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
+| Each in the other's chart, D1 and D9, and how long the birth times hold | Tropical: wheel, solar return, synastry |
+| ![The Vimshottari dasha timeline with the running periods open, in dark mode](docs/screenshots/dashas.png) | ![The Matrix of Destiny octagram and its age ring with dates](docs/screenshots/matrix.png) |
+| Vimshottari dashas, the running chain open | Matrix of Destiny, each period with its dates |
+| ![A Human Design bodygraph, in dark mode](docs/screenshots/human-design.png) | ![The phrase card with its colors and backgrounds, in dark mode](docs/screenshots/calculator-card.png) |
+| Human Design bodygraph | A phrase card, still or moving |
 
-On a phone-sized screen the layout folds into one column, and the sky comes first:
+It works on a phone-sized screen too:
 
 <p>
-<img src="docs/screenshots/phone-sky.png" width="280" alt="The dashboard on a phone, the sky at the top">
-<img src="docs/screenshots/phone-chart.png" width="280" alt="A Vedic chart on a phone, in dark mode">
+<img src="docs/screenshots/phone-dashboard.png" width="260" alt="The dashboard on a phone, the sky's positions at the top">
+<img src="docs/screenshots/phone-sky.webp" width="260" alt="The Sky page on a phone">
+<img src="docs/screenshots/phone-chart.png" width="260" alt="A Vedic chart on a phone, in dark mode">
 </p>
 
 ## Quick start
@@ -142,12 +148,15 @@ import/export endpoints.
 server.mjs         zero-dependency HTTP server (node:http) on 127.0.0.1:4700
 lib/engine/        the math: ephemeris, jyotish, humandesign, matrix, geo
 lib/atlas/         panchanga, jaimini, nakshatra data, the live sky, transits,
-                   the annual chart, the tropical return and synastry
+                   the annual chart, the journal, two people, the tropical return
+lib/gematria/      the Calculator's search: the dictionary, your phrases, books and notes
 lib/svg/           chart renderers (north/south, wheel, bodygraph, octagram)
 lib/md/            the Markdown export layer + bulk research/archive
-ui/                the browser app (vanilla JS, no framework)
-data/              profiles, categories, and the bundled city index
-test/run.mjs       the test suite
+ui/                the browser app (vanilla JS, no framework); ui/sky/ holds the star data
+data/              profiles, categories, the city index and the free dictionary; also what
+                   you add: phrases, books and notes (never in git)
+scripts/           rebuild the star data, the dictionary and the cipher test values
+test/              the test suites
 mac/               optional native Mac wrapper (a WebKit window onto the server)
 ```
 

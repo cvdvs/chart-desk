@@ -32,6 +32,12 @@ These keep their own licenses. The MIT license covers the code.
 - **The 88 constellation figures** (`ui/sky/figures/`) — made for this project with an
   image generator (Figma AI), then each pinned to its own stars.
 
+## Ideas
+
+The card's moving backgrounds are drawn in this project's own code. Some start from other
+people's ideas: Mosaic, Flare, Quilt, Split and Sparks from @amananimates on X, Dial from
+@motiondsgnr, and Isobars from nicforey.
+
 ## Systems implemented
 
 Chart Desk computes charts for four symbolic systems, and counts words in a fifth. It
@@ -59,7 +65,8 @@ text.
   profections with the traditional rulers, and synastry aspects.
 - **Gematria** — 22 ciphers, each written here from its rule. AQ (Alphanumeric Qabbala)
   goes back to the CCRU. AQ Primes, AQ Trigonal, AQ Squares and Synx were devised by
-  Luís Gonçalves, and Unun and Vaxen by xenolemur.
+  Luís Gonçalves, and Unun and Vaxen by xenolemur. The numogram, with the names of its
+  zones, gates and demons, is the CCRU's.
 
 Ayanamsa: Lahiri (Chitrapaksha). Sidereal positions come from the astronomy-engine
 ephemeris; trust the results for births between 1700 and 2100.
