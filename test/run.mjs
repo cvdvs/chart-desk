@@ -266,6 +266,8 @@ function dtIso(d) { return new Date(d).toISOString().slice(0, 10); }
   ok(hdsvg.includes('DESIGN') && hdsvg.includes('PERSONALITY'), 'bodygraph: both activation panels');
   ok(!hdsvg.includes('NaN') && !svg.includes('NaN'), 'plates: no NaN geometry');
   ok(hdGraphSVG(null).startsWith('<svg'), 'bodygraph: empty plate renders without a chart');
+  ok((hdsvg.match(/style="(?:fill|stroke):var\(--hd-p, #26232C\)/g) || []).length === 34 && !/ (?:fill|stroke)="var\(/.test(hdsvg),
+    'bodygraph: the Personality column and arrows take the theme’s ink, in style only (the PNG export repaints var() attributes)');
 }
 
 // ————— 5e · nakshatra purushartha vs the standard table (fix 2026-12-04) —————

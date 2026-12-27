@@ -28,6 +28,7 @@
   --accent-soft: #262b44;
   --chip: #1e2735;
   --scroll: #465061;      /* the scrollbar thumb */
+  --hd-p: var(--ink);     /* the bodygraph's Personality column, black in light */
   /* PALETTE-END */
   /* the browser's own parts follow the theme too: scrollbars, date and time pickers, menus */
   color-scheme: dark;

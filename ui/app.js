@@ -113,6 +113,8 @@ async function downloadPNG(svgEl, filename, { transparent = false, scale = 2 } =
   const clone = svgEl.cloneNode(true);
   const ink = transparent ? getComputedStyle(svgEl).color : '#1c1b22';
   clone.style.color = ink;
+  // the bodygraph's Personality column keeps the theme's ink too
+  if (transparent) clone.style.setProperty('--hd-p', getComputedStyle(svgEl).getPropertyValue('--hd-p'));
   // resolve var(--panel) fills for canvas rendering
   const panel = transparent ? 'rgba(0,0,0,0)' : '#ffffff';
   clone.querySelectorAll('[fill^="var("]').forEach((n) => n.setAttribute('fill', panel));
