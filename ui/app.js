@@ -695,7 +695,7 @@ async function showCalc() {
   main.replaceChildren(h('p', { class: 'md-note', style: 'padding:20px' }, 'Opening the calculator…'));
   try {
     const { mountCalc } = await import('./calc.js');
-    if (onCalc()) await mountCalc(main, { h, api, store, toast, downloadText });
+    if (onCalc()) await mountCalc(main, { h, api, store, drafts, toast, downloadText });
   } catch (e) {
     if (onCalc()) main.replaceChildren(h('p', { class: 'warnnote', style: 'padding:20px' }, e.message));
   }
@@ -2292,6 +2292,39 @@ const mdSpan = (text) => {
   return span;
 };
 
+// ————— typed in a form and not saved yet —————
+// A form that waits for Save (the Calculator's save dialog) keeps what is typed in this browser until it is saved or given
+// up, so a reload, a closed window or a crash can't take it. Each window has its own draft. The one of a window that is
+// closed by now (nobody holds its lock, see WINDOW below) was left behind, and the form opens with it again. The Journal
+// saves by itself and has its own way (keepNote).
+const DRAFT = 'cd-draft:', DRAFT_DAYS = 30;
+const draftSlots = (form = '') => { try { return Object.keys(localStorage).filter((k) => k.startsWith(DRAFT + form)); } catch { return []; } };
+let unkept = false;   // something is typed that this browser has no room for
+const drafts = {
+  keep: (form, d, at = Date.now()) => { unkept = !store.set(`${DRAFT}${form}|${WINDOW}`, { ...d, at }); },
+  drop: (form) => { unkept = false; store.drop(`${DRAFT}${form}|${WINDOW}`); },
+  /**
+   * Hands `take` what closed windows left of a form, the latest first, until a dialog is open. Where it says yes, the draft
+   * is this window's from then on. It happens under the closed window's lock, so two windows can't both have it, and never
+   * before the caller is done.
+   */
+  async left(form, take) {
+    const at = (slot) => store.get(slot, {}).at;
+    for (const slot of draftSlots(`${form}|`).sort((a, b) => at(b) - at(a))) {
+      if (document.querySelector('#modal-root .overlay')) return;   // the rest is for other windows: even a look would keep them from it
+      const use = (lock) => {
+        const d = lock && store.get(slot, null);
+        if (!d || !take(d)) return;
+        store.drop(slot);
+        if (unkept) drafts.keep(form, d, d.at);   // the browser had no room for both
+      };
+      await (navigator.locks?.request(lockOf(slot.split('|')[1]), { ifAvailable: true }, use) ?? Promise.resolve(true).then(use));
+    }
+  },
+};
+// nobody came back for it: private words don't stay in a browser for good
+for (const slot of draftSlots()) if (!(store.get(slot, {}).at > Date.now() - DRAFT_DAYS * 864e5)) store.drop(slot);
+
 // ————— JOURNAL: a life through the Vimshottari dashas, with notes —————
 // One mahadasha at a time, picked from a row of the nine. Inside it the
 // antardashas fold open one by one: closed, a single line (symbol, age,
@@ -2420,7 +2453,7 @@ setTimeout(() => gatherNotes(), 5000);
 setInterval(() => gatherNotes(), 30_000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const n of unsaved.values()) sendNote(n); });
 // where the browser can't keep the words for later, closing the page would lose them
-addEventListener('beforeunload', (e) => { if ([...unsaved.values()].some((n) => !n.kept && (n.clash || n.problem))) { e.preventDefault(); e.returnValue = 'unsaved'; } });
+addEventListener('beforeunload', (e) => { if (unkept || [...unsaved.values()].some((n) => !n.kept && (n.clash || n.problem))) { e.preventDefault(); e.returnValue = 'unsaved'; } });
 
 function tabJournal(pane, p, at = null) {
   const holder = h('div', {}, h('p', { class: 'md-note' }, 'Opening the journal…'));

@@ -57,7 +57,8 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
   compatibility with anyone on the desk. Every chart drawing saves as a PNG.
 - **Calculator** — gematria in 22 ciphers. Type a phrase to see its values, search for
   words that share them, or set a target and find the endings that reach it. Phrases you
-  save keep notes, tags and collections, and any phrase makes a card, still or moving.
+  save keep notes, tags and collections. What you typed and didn't save yet waits in your
+  browser, thirty days at most. Any phrase makes a card, still or moving.
 - **Research tools** — filter a cohort by category, tag, or *placement*
   (`moon.nakshatra=Magha`) and export one row per person as Markdown or CSV, with a
   distribution of every column. Bulk-import many people from a list at once.

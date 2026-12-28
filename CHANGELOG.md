@@ -1,5 +1,11 @@
 # What changed
 
+## Next
+
+- **Calculator**: what you type in the save dialog isn't lost when the page reloads, closes or
+  crashes. The dialog opens again by itself with your words in it. Until you save or cancel, they
+  wait in your browser, thirty days at most.
+
 ## 1.1.0
 
 New:

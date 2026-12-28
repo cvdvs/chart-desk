@@ -92,7 +92,7 @@ function ensureCss() {
 }
 
 export async function mountCalc(main, deps) {
-  const { h, api, store, toast, downloadText } = deps;
+  const { h, api, store, drafts, toast, downloadText } = deps;
   const mount = ++mounts;
   ensureCss();
   const view = location.hash.startsWith('#/calc/saved') ? 'saved' : 'calc';
@@ -247,9 +247,14 @@ export async function mountCalc(main, deps) {
     }
     return { both, beside };
   }
-  /** typed: { was, now } = the fields of the dialog this one follows (the phrase turned out to be saved already), as it opened and as they were left */
-  function phraseModal({ text = '', existing = null, preset = {}, typed = null } = {}) {
+  const asFields = (x) => ({ text: x.text, note: x.note, tags: x.tags, folder: x.folder, pinned: x.pinned, cards: x.cards ?? [], ...x.source });
+  const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : JSON.stringify(v));
+  const holds = (p, f) => Object.keys(f).every((k) => tidy(f[k]) === tidy(asFields(p)[k]));   // these fields are what is saved
+  /** typed: { was, now } = the fields of the dialog this one follows (the phrase turned out to be saved already), as it opened and as they were left
+   *  draft: what a window that closed had in this dialog (keepDraft). It goes on from there */
+  function phraseModal({ text = '', existing = null, preset = {}, typed = null, draft = null } = {}) {
     if (document.querySelector('#modal-root .calc-modal')) return;
+    if (draft) existing = draft.existing;
     const p = existing ?? {};
     let base = p.edited;   // the version on screen: the server refuses to write over a newer one
     const sticky = store.get('cd-calc-source', { kind: 'own', title: '', where: '' });
@@ -318,8 +323,8 @@ export async function mountCalc(main, deps) {
     const err = h('p', { class: 'warnnote', role: 'status', hidden: '' });
     const say = (...what) => { err.hidden = false; fill(err, ...what); err.scrollIntoView({ block: 'nearest' }); };
     // a question waits to be read: the second half of a double press comes too soon to be its answer
-    let askedAt = -Infinity, leaveAt = -Infinity;
-    const ask = (...what) => { askedAt = performance.now(); say(...what); };
+    let askedAt = -Infinity, leaveAt = -Infinity, question = '';
+    const ask = (what) => { askedAt = performance.now(); question = what; say(what); };
     const justNow = (t) => performance.now() - t < 1000;
 
     const read = () => ({
@@ -339,17 +344,24 @@ export async function mountCalc(main, deps) {
       write(both);
       return beside.length ? `, except that ${beside.join(', and ')}` : '';
     };
-    const asFields = (x) => ({ text: x.text, note: x.note, tags: x.tags, folder: x.folder, pinned: x.pinned, cards: x.cards ?? [], ...x.source });
-    let busy = false, sent = null;   // sent: what a save held whose answer never came
-    const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : JSON.stringify(v));
+    let busy = false, sent = null;   // busy: what the save under way holds · sent: what one held whose answer never came
+    // What is typed is kept in this browser at every change, with the version it started from and the question it was
+    // asked, until it is saved or given up: after a reload or a crash the dialog opens again and goes on from there
+    const keepDraft = (at) => {
+      if (!modal.isConnected) return;   // the press that closed it gets here too
+      const now = read();
+      if (!busy && !sent && same(now, was)) drafts.drop('phrase');
+      else drafts.keep('phrase', { existing, base, was, now, tags, newTag: newTag.value, sent: busy || sent, question }, at);
+    };
     const submit = async () => {
       if (busy || justNow(askedAt)) return;
       const f = read(), { kind, title, where, sentence, ...rest } = f, body = { ...rest, source: { kind, title, where, sentence } };
-      busy = true;
+      busy = f;
+      keepDraft();
       try {
         const r = await fetch(`/api/gematria/phrases${existing ? `/${existing.id}` : ''}`, { method: existing ? 'PATCH' : 'POST', headers: JSON_H, body: JSON.stringify(existing ? { ...body, base } : body) });
         const out = await r.json().catch(() => ({})), there = out.current ?? out.existing;
-        if (r.status === 409 && sent && there && Object.keys(sent).every((k) => tidy(sent[k]) === tidy(asFields(there)[k]))) {   // that save had arrived: this one goes on from it
+        if (r.status === 409 && sent && there && holds(there, sent)) {   // that save had arrived: this one goes on from it
           existing = there; base = there.edited; was = sent; sent = null; busy = false;
           return submit();
         }
@@ -369,7 +381,7 @@ export async function mountCalc(main, deps) {
           sent = null;
           if (!existing) store.set('cd-calc-source', { kind, title, where });
           if (modal.isConnected && !same(read(), f)) {   // still typing: the dialog stays
-            existing = out; base = out.edited; was = f;
+            existing = out; base = out.edited; was = f; question = '';
             say('Saved, without what you changed just now. Press Save again to keep that too.');
           } else {
             close();
@@ -383,6 +395,7 @@ export async function mountCalc(main, deps) {
         say(e instanceof TypeError ? 'Chart Desk isn’t answering, so this may not be saved yet. Press Save again in a moment.' : e.message);
       }
       busy = false;
+      keepDraft();
     };
     // Escape or a press outside is easy to do by accident: with something typed, the first one only says so
     let asked = null;
@@ -400,6 +413,7 @@ export async function mountCalc(main, deps) {
     const modal = h('div', { class: 'overlay', onclick: (e) => { if (e.target === modal) leave(); } },
       h('div', { class: 'modal calc-modal', role: 'dialog', 'aria-label': existing ? 'Edit phrase' : 'Save phrase', tabindex: '-1' },
         h('h3', {}, existing ? 'Edit phrase' : 'Save phrase'),
+        draft ? h('p', { class: 'calc-modal-back' }, `Not saved yet. The page closed while you were typing, ${when(draft.at)}.`) : null,
         field('Phrase', textIn, live),
         field('Note', noteIn),
         field('Tags', tagBox),
@@ -414,7 +428,7 @@ export async function mountCalc(main, deps) {
         h('div', { class: 'modal-foot' },
           existing ? h('span', { class: 'calc-modal-dates' }, `found ${String(p.found).slice(0, 10)} · edited ${String(p.edited).slice(0, 10)}`) : h('span', { class: 'calc-modal-dates' }, h('span', { class: 'calc-key' }, `${SAVE_KEY} or Enter saves`)),
           h('div', { class: 'right' },
-            h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
+            h('button', { class: 'btn', onclick: () => { if (!justNow(askedAt)) close(); } }, 'Cancel'),
             h('button', { class: 'btn primary', onclick: submit }, 'Save')))));
     modal.addEventListener('keydown', (e) => {
       // a key held down would answer the question it has just raised: only the first press counts
@@ -424,17 +438,41 @@ export async function mountCalc(main, deps) {
       else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target !== newTag && !e.isComposing) once(submit);
       else if (e.key === 'Enter' && e.target.tagName === 'BUTTON' && e.repeat) e.preventDefault();
     });
+    for (const on of ['input', 'change', 'click', 'keyup']) modal.addEventListener(on, () => keepDraft());
     const close = () => {
+      if (!modal.isConnected) return;   // given up while it was being saved: another one may be open by now
       modal.remove();
+      drafts.drop('phrase');
       if (sent) reload().then(() => refresh()).catch(() => {});   // it may be saved after all: the page shows what is
+      if (draft) takeUp();   // two windows may have closed: the other one's words come next
     };
     document.querySelector('#modal-root').append(modal);
-    noteIn.focus();
+    (draft ? modal.firstElementChild : noteIn).focus();   // one that comes up by itself takes no keys: they were meant for the page
     if (typed) {
       const beside = lay(typed.was, typed.now, read());
       if (!same(read(), was)) ask(`It was saved already, and what you typed is laid over it${beside}. Press Save to keep it.`);
     }
+    if (draft) {
+      ({ base, was, sent } = draft);
+      write({ ...draft.now, tags: draft.tags });
+      newTag.value = draft.newTag;
+      askedAt = performance.now();   // it came up by itself: a press meant for the page doesn't answer it
+      if (draft.question) ask(draft.question);
+    }
+    keepDraft(draft?.at);
   }
+  const when = (at) => {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5), as = (format) => new Intl.DateTimeFormat('en-GB', format).format(at);
+    return `${['today', 'yesterday'][days] ?? `on ${as({ day: 'numeric', month: 'long' })}`} at ${as({ hour: '2-digit', minute: '2-digit' })}`;
+  };
+  /** The save dialog opens again by itself with what a closed window left in it (unless that had just been saved) */
+  const takeUp = () => drafts.left('phrase', (draft) => {
+    const { existing, now, sent } = draft, there = existing ? S.saved.find((p) => p.id === existing.id) : savedOf(now.text);
+    if (sent && there && same(now, sent) && holds(there, sent)) return true;
+    if (mount !== mounts || !location.hash.startsWith('#/calc') || document.querySelector('#modal-root .overlay')) return false;
+    phraseModal({ draft });
+    return true;
+  });
 
   const savedLabel = () => `Saved${S.saved.length ? ` · ${fmt(S.saved.length)}` : ''}`;
   const seg = h('div', { class: 'seg' },
@@ -443,6 +481,7 @@ export async function mountCalc(main, deps) {
   const head = h('div', { class: 'calc-head' }, h('h2', {}, 'Calculator'), seg);
 
   let refresh = () => {};
+  takeUp();
   if (view === 'saved') { mountSaved(); return; }
   mountCalculator();
 

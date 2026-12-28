@@ -454,6 +454,26 @@ const VAULT = join(QA, 'My Vault');
   const four = ['a', 'b', 'c', 'd'].map((id) => ({ id })), rolls = Array.from({ length: 400 }, (_, i) => i / 400);
   const after = (last) => new Set(rolls.map((r) => W.pickOne(four, last, () => r).id));
   ok(four.every(({ id }) => after(id).size === 3 && !after(id).has(id)) && after('').size === 4 && after('taken out since').size === 4 && W.pickOne([four[0]], 'a').id === 'a', 'draw: any of the other phrases can come next, never the same one twice in a row unless it is the only one');
+  // words typed in the save dialog and not saved yet (`drafts` in ui/app.js)
+  {
+    const src = readFileSync(join(ROOT, 'ui/app.js'), 'utf8').match(/^const DRAFT = [\s\S]*?(?=^\/\/ ————— JOURNAL)/m)[0];
+    const day = (n) => ({ at: Date.now() - n * 864e5 }), slot = (win) => `cd-draft:phrase|${win}`, asked = [];
+    const kept = { [slot('shut')]: day(2), [slot('shut later')]: day(1), [slot('open')]: day(0), [slot('long ago')]: day(31), 'cd-theme': 'dark' };
+    let dialog = null;
+    const drafts = new Function('localStorage', 'store', 'navigator', 'document', `const WINDOW = 'here', lockOf = (win) => win;\n${src}\nreturn drafts;`)(kept,
+      { get: (k, fb) => kept[k] ?? fb, set: (k, v) => { kept[k] = v; return true; }, drop: (k) => { delete kept[k]; } },
+      { locks: { request: async (win, _, use) => use(['here', 'open'].includes(win) ? null : {}) } }, { querySelector: () => dialog });
+    ok(!kept[slot('long ago')] && Object.keys(kept).length === 4, 'drafts: words nobody came back for are gone after thirty days, and nothing else is');
+    drafts.keep('phrase', { note: 'mine' });
+    await drafts.left('phrase', (d) => asked.push(Math.round((Date.now() - d.at) / 864e5)) === 1);
+    ok(asked.join() === '1,2', 'drafts: what closed windows left is offered, the latest first, and never what a window still open has');
+    ok(!kept[slot('shut later')] && kept[slot('shut')] && kept[slot('open')] && kept[slot('here')].note === 'mine', 'drafts: what is taken up leaves its old place, the rest stays');
+    dialog = {};
+    await drafts.left('phrase', (d) => asked.push(d));
+    ok(asked.length === 2 && kept[slot('shut')], 'drafts: with a dialog open, the rest is left for other windows');
+    drafts.drop('phrase');
+    ok(!kept[slot('here')] && Object.keys(kept).length === 3, 'drafts: saved or given up, nothing of it stays');
+  }
 }
 
 // ————— 6 · the HTTP API —————
