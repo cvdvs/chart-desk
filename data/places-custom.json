@@ -1,12 +1,12 @@
 [
   {
-    "name": "Berlin",
-    "country": "US",
-    "admin1": "VT",
-    "lat": 44.2081,
-    "lon": -72.5834,
-    "tz": "America/New_York",
-    "population": 2807,
-    "note": "Washington County, Vermont — under the GeoNames cities15000 cut, added by hand 2026-08-11"
+    "name": "Naseby",
+    "country": "NZ",
+    "admin1": "F7",
+    "lat": -45.025,
+    "lon": 170.146,
+    "tz": "Pacific/Auckland",
+    "population": 130,
+    "note": "Otago, New Zealand — too small for the GeoNames cities500 cut, added by hand"
   }
 ]

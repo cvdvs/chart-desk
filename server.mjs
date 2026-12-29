@@ -96,6 +96,9 @@ const send = (res, code, body, type = 'application/json') => {
     'Content-Type': type,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    // no other site may put the desk in a frame, where clicks on it would count as ours
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': "frame-ancestors 'self'",
   });
   res.end(buf);
 };

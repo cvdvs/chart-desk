@@ -1608,6 +1608,10 @@ await new Promise((resolve) => {
 
       let r = await j('/api/health');
       ok(r.status === 200 && r.body.ok, 'api: health');
+      for (const path of ['/', '/api/health']) {
+        const { headers } = await fetch(base + path);
+        ok(headers.get('x-frame-options') === 'SAMEORIGIN' && headers.get('content-security-policy') === "frame-ancestors 'self'", `security: no other site may frame ${path}`);
+      }
       r = await j('/llms.txt');
       ok(r.status === 200 && r.body.includes('atlas.md'), 'api: llms.txt');
       r = await j('/api/cities?q=buchar');
@@ -2054,13 +2058,18 @@ await new Promise((resolve) => {
       ok(r.status === 200 && r.body[0]?.admin1 === 'NH', 'api: region-first "new hampshire berlin"');
       r = await j('/api/cities?q=' + encodeURIComponent('berlin germany'));
       ok(r.status === 200 && r.body[0]?.country === 'DE' && r.body[0]?.population > 1000000, 'api: "berlin germany" finds the capital');
-      // hand-added places (under the GeoNames cities15000 cut) stay findable
-      for (const q of ['berlin vermont', 'vermont berlin', 'berlin vt']) {
+      // hand-added places (under the GeoNames cities500 cut) stay findable
+      for (const q of ['naseby new zealand', 'new zealand naseby', 'naseby nz']) {
         r = await j('/api/cities?q=' + encodeURIComponent(q));
-        ok(r.status === 200 && r.body[0]?.name === 'Berlin' && r.body[0]?.admin1 === 'VT', `api: custom place found via "${q}"`);
+        ok(r.status === 200 && r.body[0]?.name === 'Naseby' && r.body[0]?.tz === 'Pacific/Auckland', `api: custom place found via "${q}"`);
       }
-      r = await j('/api/cities?q=berlin');
-      ok(r.body[0]?.country === 'DE', 'api: a bare "berlin" still ranks the capital first');
+      r = await j('/api/cities?q=naseby');
+      ok(r.body[0]?.country === 'GB', 'api: a bare "naseby" still ranks the larger one first');
+      // the search reads only the start of a very long query, so it can't keep the server busy
+      for (const [q, what] of [['berlin ' + 'germany '.repeat(11) + 'zz', 'words past the twelfth'], ['berlin' + ' '.repeat(120) + 'zz', 'text past 120 characters']]) {
+        r = await j('/api/cities?q=' + encodeURIComponent(q));
+        ok(r.status === 200 && r.body[0]?.name === 'Berlin', `security: place search ignores ${what}`);
+      }
       r = await j('/api/cities?q=' + encodeURIComponent('paris texas'));
       ok(r.status === 200 && r.body[0]?.name === 'Paris' && r.body[0]?.admin1 === 'TX', 'api: "paris texas"');
       r = await j('/api/cities?q=' + encodeURIComponent('cluj romania'));
