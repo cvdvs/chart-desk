@@ -2458,7 +2458,7 @@ function tabJournal(pane, p, at = null) {
   const lords = (key) => key.split('@')[0].split('/').join(' / ');
   const noteBox = (period, placeholder, onText) => {
     const id = `${p.slug}|${period.key}`, here = savedHere.get(id);
-    if (Date.parse(here?.at) > (Date.parse(period.noteAt) || 0)) { period.note = here.text; period.noteAt = here.at; }   // taken up from a closed window since the journal was opened
+    if (here?.when > asked) { period.note = here.text; period.noteAt = here.at; }   // saved from this window since the journal was fetched
     const rowsFor = (t) => Math.min(14, Math.max(1, t.split('\n').length + Math.floor(t.length / 90)));
     const start = unsaved.get(id)?.text ?? period.note;
     const ta = h('textarea', { class: 'jr-note', rows: String(rowsFor(start)), placeholder, 'data-key': period.key }, start);
