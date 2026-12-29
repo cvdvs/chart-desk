@@ -20,11 +20,11 @@
 
 export const SIZE = 1080, CELL = 36;
 // The card's colorways. Each fills the same roles, so every background draws in any of them:
-//   bg      the square and the window          line   the window's edge, Plain's dots
+//   bg      the square, and where the window's tint starts      line   Plain's dots
 //   text    the phrase and labels              signal the numerals, values and brightest marks
 //   fill    big bright areas (Sonar's land)    deep   mid tones: trails, lines, second tones
 //   accent  the complementary pop: specks, contours, arcs, the label over a gold value
-//   dark, mid   the low bands (Whorl, Benday, Atlas)      block  Field's match blocks
+//   dark, mid   the low bands (Whorl, Benday, Atlas), the window's tint and edges      block  Field's match blocks
 //   slice   Slice's ramp, darkest to hottest
 export const PALETTES = [
   ['pink', 'Pink', { bg: '#0D0614', line: '#2B1940', text: '#F1EAFF', signal: '#E284FD', fill: '#8F78F7', deep: '#8C44BF', accent: '#D4FF5C',
@@ -494,13 +494,83 @@ const clamp = (ctx, lines, n, max) => {
 };
 const spaced = (ctx, px) => { if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`; };
 
+// ————— relief —————
+// The light comes from above. A panel starts pale at the top and ends in the colorway's own low tone, its edge
+// catches the light, and it throws a shadow on what is behind it. What is lit does the same in the signal color.
+/** Two colors mixed: 0 is the first, 1 the second */
+const mix = (a, b, t) => { const [p, q] = [rgb(a), rgb(b)]; return `#${p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join('')}`; };
+/** A gradient from the top of something h tall to its foot */
+const down = (ctx, y, h, ...stops) => { const g = ctx.createLinearGradient(0, y, 0, y + h); stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c)); return g; };
+/** The signal color as light falls on it, over something h tall */
+const glow = (ctx, y, h) => down(ctx, y, h, mix(SIGNAL, '#ffffff', 0.2), SIGNAL, mix(SIGNAL, VOID, 0.16));
+/** Something that stands up from the card. deep: how far, in px. on: what stands on the window is a tone paler than the window. lit: in the signal color */
+function raise(ctx, x, y, w, h, { deep = 8, on = true, lit = false } = {}) {
+  const pale = mix(MID, BONE, 0.5), tint = mix(VOID, DARK, 0.8);
+  const [fill, edge, rim, shine] = lit
+    ? [glow(ctx, y, h), mix(SIGNAL, '#ffffff', 0.5), mix(SIGNAL, VOID, 0.42), 0.34]
+    : [down(ctx, y, h, mix(VOID, pale, on ? 0.2 : 0.1), mix(tint, MID, on ? 0.34 : 0.12)), mix(VOID, pale, on ? 0.54 : 0.46), mix(tint, pale, on ? 0.36 : 0.26), on ? 0.09 : 0.06];
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.66)'; ctx.shadowBlur = deep * 2; ctx.shadowOffsetY = deep * 0.75;
+  ctx.fillStyle = VOID; ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = down(ctx, y, h, edge, rim); ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = `rgba(255,255,255,${shine})`; ctx.fillRect(x + 2, y + 2, w - 4, 1.5);
+}
+/** A line pressed into a panel: dark, with the light on its far side */
+function groove(ctx, x, y, w, h) {
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.07)'; if (w > h) ctx.fillRect(x, y + h, w, 1.5); else ctx.fillRect(x + w, y, 1.5, h);
+}
+
+/** The end of a raised box, where its number sits: a tone deeper and cut off by a groove, or lit */
+function tail(ctx, x, y, w, h, lit) {
+  if (lit) { raise(ctx, x, y, w, h, { deep: 3, lit: true }); return; }
+  ctx.fillStyle = MID; ctx.globalAlpha = 0.4; ctx.fillRect(x, y + 2, w - 2, h - 4); ctx.globalAlpha = 1;
+  groove(ctx, x - 1, y + 2, 2, h - 4);
+}
+
+/** The window, cut out of the field on the grid so its edges stay calm. Returns where something h tall starts in it */
+function cutWindow(ctx, h) {
+  const winH = Math.min(SIZE - 2 * CELL, Math.ceil((h + 120) / CELL) * CELL), winW = 24 * CELL;
+  const wx = (SIZE - winW) / 2, wy = Math.round((SIZE - winH) / 2 / CELL) * CELL;
+  // the drop shadow, wide to tight: the field goes dark around the window, most of all under it, and the window stands in front
+  ctx.save(); ctx.fillStyle = VOID;
+  for (const [blur, drop, a] of [[130, 54, 1], [60, 26, 0.9], [18, 8, 0.8]]) { ctx.shadowColor = `rgba(0,0,0,${a})`; ctx.shadowBlur = blur; ctx.shadowOffsetY = drop; ctx.fillRect(wx, wy, winW, winH); }
+  ctx.restore();
+  raise(ctx, wx, wy, winW, winH, { deep: 0, on: false });
+  return wy + (winH - h) / 2;
+}
+/** A number in field numerals, p to a dot. Rings heavier than the field's, so it still reads at the size X shows it; gold values are solid blocks */
+function numerals(ctx, str, nx, y, p, gold) {
+  const lw = Math.max(1.5, p * 0.2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = p * 0.25; ctx.shadowOffsetY = p * 0.2;
+  const ring = (x, y) => {
+    ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.arc(x + p / 2, y + p / 2, p * 0.44 - lw / 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + p / 2, y + p / 2, p * 0.13, 0, Math.PI * 2); ctx.fill();
+  };
+  ctx.fillStyle = ctx.strokeStyle = glow(ctx, y, 7 * p);
+  for (const ch of str) {
+    const rows = DIGITS[ch] ?? DIGITS['-'];
+    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) {
+      if (rows[r][c] !== '1') { ctx.globalAlpha = 0.2; glyph(ctx, 'dot', nx + c * p, y + r * p, p, lw); ctx.globalAlpha = 1; }
+      else if (gold) glyph(ctx, 'block', nx + c * p, y + r * p, p, lw);
+      else ring(nx + c * p, y + r * p);
+    }
+    nx += 6 * p;
+  }
+  ctx.restore();
+}
+
 function compose(ctx, bg, d) {
   const TEXT = 760, keys = d.keys.length ? d.keys : ['aq'];
   if (bg) ctx.drawImage(bg, 0, 0);   // without one, only the window: it lies over a moving background
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const hero = keys[0], heroStr = String(d.values[hero]), heroLit = d.lit(d.values[hero]);
-  const p = Math.max(6, Math.min(20, Math.floor(TEXT / (6 * heroStr.length - 1))));
-  const others = keys.slice(1);
+  const p = Math.max(6, Math.min(20, Math.floor((TEXT - 88) / (6 * heroStr.length - 1))));
+  const others = keys.slice(1), PLATE = 66 + 7 * p + 36, BOX = 58, GAP = 14;
   // fit: shrink the phrase, then shorten the note, until the window fits inside the square
   let size = 76, noteMax = 5, L;
   for (;;) {
@@ -511,71 +581,46 @@ function compose(ctx, bg, d) {
     ctx.font = `400 27px ${SANS}`;
     const note = d.note ? clamp(ctx, even(ctx, d.note, TEXT, noteMax), noteMax, TEXT) : [];
     const lh = Math.round(size * 1.2);
-    const h = phrase.length * lh + 44 + 28 + 16 + 7 * p + (others.length ? 36 + 52 : 0) + (note.length ? 36 + 28 + note.length * 38 : 0) + 36 + 24;
+    const h = phrase.length * lh + 36 + PLATE + (others.length ? GAP + BOX : 0) + (note.length ? 36 + 28 + note.length * 38 : 0) + 36 + 24;
     L = { phrase, note, lh, h };
     if (h + 120 <= SIZE - 4 * CELL || (size <= 40 && noteMax <= 1)) break;
     if (size > 40) size -= 4; else noteMax -= 1;
   }
-  // the window: cut out of the field on the grid, so the edges stay calm
-  const winH = Math.min(SIZE - 2 * CELL, Math.ceil((L.h + 120) / CELL) * CELL), winW = 24 * CELL;
-  const wx = (SIZE - winW) / 2, wy = Math.round((SIZE - winH) / 2 / CELL) * CELL;
-  ctx.fillStyle = VOID; ctx.fillRect(wx, wy, winW, winH);
-  ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.strokeRect(wx + 1, wy + 1, winW - 2, winH - 2);
   const cx = SIZE / 2;
-  let y = wy + (winH - L.h) / 2;
+  let y = cutWindow(ctx, L.h);
   // the phrase
   ctx.fillStyle = BONE; ctx.font = `600 ${L.lh / 1.2}px ${SANS}`;
   L.phrase.forEach((ln, i) => ctx.fillText(ln, cx, y + L.lh * (i + 0.5)));
-  y += L.phrase.length * L.lh + 44;
-  // the first value, in field numerals
+  y += L.phrase.length * L.lh + 36;
+  // the values: the first in field numerals on a plate, the others in boxes under it, and all of it one block
+  const wide = (weight, px, gap, t) => { ctx.font = `${weight} ${px}px ${SANS}`; spaced(ctx, gap); const w = ctx.measureText(t).width; spaced(ctx, 0); return w; };
+  const items = others.map((k) => {
+    const lab = d.label[k].toUpperCase(), val = d.fmt(d.values[k]);
+    return { lab, val, a: wide(600, 18, 2.5, lab) + 40, b: wide(650, 34, 0, val) + 40, lit: d.lit(d.values[k]) };
+  });
+  const heroLab = d.label[hero].toUpperCase(), numW = (6 * heroStr.length - 1) * p, need = items.reduce((n, it) => n + it.a + it.b, GAP * (items.length - 1));
+  const block = Math.min(TEXT, Math.max(numW + 88, wide(600, 19, 3, heroLab) + 72, need)), left = cx - block / 2;
+  raise(ctx, left, y, block, PLATE);
   ctx.font = `600 19px ${SANS}`; spaced(ctx, 3);
   ctx.fillStyle = heroLit ? RETURN : BONE; ctx.globalAlpha = heroLit ? 1 : 0.6;
-  ctx.fillText(d.label[hero].toUpperCase(), cx, y + 14);
+  ctx.fillText(heroLab, cx + 1.5, y + 38);
   ctx.globalAlpha = 1; spaced(ctx, 0);
-  y += 28 + 16;
-  let nx = cx - (heroStr.length * 6 * p - p) / 2;
-  // rings heavier than the field's, so a value still reads at the size X shows it; gold values are solid blocks
-  const lw = Math.max(1.5, p * 0.2);
-  const ring = (x, y) => {
-    ctx.lineWidth = lw;
-    ctx.beginPath(); ctx.arc(x + p / 2, y + p / 2, p * 0.44 - lw / 2, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x + p / 2, y + p / 2, p * 0.13, 0, Math.PI * 2); ctx.fill();
-  };
-  ctx.fillStyle = ctx.strokeStyle = SIGNAL;
-  for (const ch of heroStr) {
-    const rows = DIGITS[ch] ?? DIGITS['-'];
-    for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) {
-      if (rows[r][c] !== '1') { ctx.globalAlpha = 0.2; glyph(ctx, 'dot', nx + c * p, y + r * p, p, lw); ctx.globalAlpha = 1; }
-      else if (heroLit) glyph(ctx, 'block', nx + c * p, y + r * p, p, lw);
-      else ring(nx + c * p, y + r * p);
-    }
-    nx += 6 * p;
-  }
-  y += 7 * p;
-  // the other values; gold ones sit in a solid block, as matches do in the field
-  if (others.length) {
-    y += 36;
-    const items = others.map((k) => {
-      ctx.font = `600 18px ${SANS}`; spaced(ctx, 2.5);
-      const lab = d.label[k].toUpperCase(), lwid = ctx.measureText(lab).width;
-      spaced(ctx, 0); ctx.font = `650 34px ${SANS}`;
-      const val = d.fmt(d.values[k]), vwid = ctx.measureText(val).width;
-      return { k, lab, lwid, val, vwid, lit: d.lit(d.values[k]), w: lwid + 12 + vwid + (d.lit(d.values[k]) ? 24 : 0) };
-    });
-    let x = cx - (items.reduce((s, it) => s + it.w, 0) + 44 * (items.length - 1)) / 2;
-    ctx.textAlign = 'left';
+  numerals(ctx, heroStr, cx - numW / 2, y + 66, p, heroLit);
+  y += PLATE;
+  if (items.length) {
+    y += GAP;
+    const z = Math.min(1, block / need), more = (block - need * z) / items.length;   // two long names are set smaller, short ones get the room that is left
+    let x = left;
     for (const it of items) {
-      ctx.font = `600 18px ${SANS}`; spaced(ctx, 2.5);
-      ctx.fillStyle = BONE; ctx.globalAlpha = 0.55; ctx.fillText(it.lab, x, y + 26);
+      const a = it.a * z + more, b = it.b * z;
+      raise(ctx, x, y, a + b, BOX);
+      tail(ctx, x + a, y, b, BOX, it.lit);
+      ctx.font = `600 ${18 * z}px ${SANS}`; spaced(ctx, 2.5 * z); ctx.fillStyle = BONE; ctx.globalAlpha = 0.6; ctx.fillText(it.lab, x + a / 2 + 1, y + BOX / 2 + 1);
       ctx.globalAlpha = 1; spaced(ctx, 0);
-      const vx = x + it.lwid + 12;
-      ctx.font = `650 34px ${SANS}`;
-      if (it.lit) { ctx.fillStyle = SIGNAL; ctx.fillRect(vx, y + 2, it.vwid + 24, 48); ctx.fillStyle = VOID; ctx.fillText(it.val, vx + 12, y + 27); }
-      else { ctx.fillStyle = SIGNAL; ctx.fillText(it.val, vx, y + 27); }
-      x += it.w + 44;
+      ctx.font = `650 ${34 * z}px ${SANS}`; ctx.fillStyle = it.lit ? VOID : SIGNAL; ctx.fillText(it.val, x + a + b / 2, y + BOX / 2 + 1);
+      x += a + b + GAP * z;
     }
-    ctx.textAlign = 'center';
-    y += 52;
+    y += BOX;
   }
   // the note
   if (L.note.length) {
@@ -589,7 +634,7 @@ function compose(ctx, bg, d) {
   }
   // what drew it
   y += 36;
-  ctx.font = `500 17px ${SANS}`; ctx.fillStyle = BONE; ctx.globalAlpha = 0.42;
+  ctx.font = `500 17px ${SANS}`; ctx.fillStyle = BONE; ctx.globalAlpha = 0.55;
   ctx.fillText([d.date, d.foot].filter(Boolean).join(' · '), cx, y + 12);
   ctx.globalAlpha = 1;
 }
