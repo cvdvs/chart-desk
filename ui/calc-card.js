@@ -683,6 +683,12 @@ export function paintBack(canvas, store) {
 
 const PASTE = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘V' : 'Ctrl+V';
 
+/** The values on a card light up together: one gold number among them is enough for all */
+export const lightsOf = (values, picks, lit) => {
+  const on = picks.some((k) => lit(values[k])) ? picks.map((k) => values[k]) : [];
+  return (v) => lit(v) || on.includes(v);
+};
+
 /** The dialog: the picture, a note, ten colorways, eleven still backgrounds or sixteen moving ones, and Save / Copy / Post on X. from: where a phrase out of someone's own notes comes from, as in “your notes in My Vault” */
 export function openPhraseCard({ h, toast, store, text, values, keys, lit, label, fmt, from = '', note = '' }) {
   const root = document.querySelector('#modal-root');
@@ -710,7 +716,7 @@ export function openPhraseCard({ h, toast, store, text, values, keys, lit, label
   const filename = `phrase-card-${slug(text)}.png`;
   let file = null, pending = 0;
   let picks = keys.slice(0, 3);   // for this picture only: the saved phrase keeps its own
-  const words = (kind) => ({ text, values, keys: picks, lit, label, fmt, note: noteIn.value.trim(), date, foot: footOf(kind, seed) });
+  const words = (kind) => ({ text, values, keys: picks, lit: lightsOf(values, picks, lit), label, fmt, note: noteIn.value.trim(), date, foot: footOf(kind, seed) });
   const draw = () => {
     made = {};
     if (making) making.stop = true;   // whatever changed, a video of the card as it was is no use
@@ -737,12 +743,12 @@ export function openPhraseCard({ h, toast, store, text, values, keys, lit, label
     if (!d.contains(document.activeElement)) d.focus({ preventScroll: true });
   };
   function drawChips() {
-    const full = picks.length >= 3;
+    const full = picks.length >= 3, on = lightsOf(values, picks, lit);
     const add = h('select', { class: 'calc-coll calc-cardchip-add', 'aria-label': 'Add a value to the card', title: full ? 'Take one off to swap it' : 'Add a value to the card', disabled: full ? '' : null },
       h('option', { value: '' }, full ? 'Three at most' : '+ Add a cipher'),
       Object.keys(values).filter((k) => !picks.includes(k)).map((k) => h('option', { value: k }, `${label[k]} ${fmt(values[k])}${lit(values[k]) ? ' · gold' : ''}`)));
     add.addEventListener('change', () => { if (add.value) setPicks([...picks, add.value]); });
-    chips.replaceChildren(...picks.map((k, i) => h('span', { class: 'calc-cardchip' + (lit(values[k]) ? ' lit' : '') + (i ? '' : ' big'), 'data-c': k },
+    chips.replaceChildren(...picks.map((k, i) => h('span', { class: 'calc-cardchip' + (on(values[k]) ? ' lit' : '') + (i ? '' : ' big'), 'data-c': k },
       i ? h('button', { type: 'button', class: 'calc-cardchip-up', title: `Draw ${label[k]} big`, onclick: () => setPicks([k, ...picks.filter((x) => x !== k)]) }, label[k])
         : h('span', { class: 'k' }, label[k]),
       h('b', {}, fmt(values[k])),

@@ -377,6 +377,10 @@ const VAULT = join(QA, 'My Vault');
   ok(JSON.stringify(a) === JSON.stringify(C.fieldMarks(132)) && JSON.stringify(a.marks) !== JSON.stringify(b.marks), 'card: the same AQ value draws the same field, another value another');
   ok(a.marks.length === 900 && a.blocks.length >= 1 && new Set(a.marks.filter(Boolean)).size >= 4 && ['cross', 'ring', 'square', 'sqdot', 'quad'].every((k) => [132, 339, 980, 4523].some((n) => C.fieldMarks(n).marks.includes(k))),
     'card: the field is 30 × 30 cells of marks and syzygy signs, with solid blocks');
+  {
+    const three = { a: 555, b: 333, c: 33, d: 123 }, gold = (v) => /^(\d)\1\1$/.test(v), lights = (picks) => picks.map((k) => Number(C.lightsOf(three, picks, gold)(three[k]))).join('');
+    ok(['abc', 'cb', 'cd', 'd'].map((x) => lights([...x])).join() === '111,11,00,0', 'card: its values light up together, as soon as one of them is a gold number');
+  }
   ok(Object.keys(C.DIGITS).length === 11 && Object.values(C.DIGITS).every((r) => r.length === 7 && r.every((x) => /^[01]{5}$/.test(x))), 'card: its numerals are 5 × 7, for 0–9 and the minus sign');
   const light = (hex) => { const [r, g, bl] = C.rgb(hex).map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
   const against = (x, y) => (Math.max(light(x), light(y)) + 0.05) / (Math.min(light(x), light(y)) + 0.05);
