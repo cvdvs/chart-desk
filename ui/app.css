@@ -542,26 +542,70 @@ pre.codeblock {
 .cat-toggle .chev { font-size: 9px; width: 10px; color: var(--ink-3); }
 .cat-toggle .cat-n { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--ink-3); }
 
-/* category header row: toggle takes the width, a light export button sits at the end */
-.cat-head { display: flex; align-items: center; }
-.cat-head .cat-toggle { flex: 1; margin-right: 0; }
-.cat-export {
-  flex: none; background: none; border: none; padding: 4px; margin-right: 6px;
-  border-radius: 6px; color: var(--ink-3); opacity: 0; transition: opacity .12s;
-  display: inline-flex; align-items: center; justify-content: center;
+/* a section's or a folder's row: the name takes the width, and its small tools come up over the count */
+.cat-head, .fold-head { display: flex; align-items: center; position: relative; }
+.cat-head .cat-toggle { flex: 1; min-width: 0; margin-right: 0; }
+.side-tools { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; opacity: 0; transition: opacity .12s; }
+.cat-head:not(:first-child) { margin-top: 10px; }
+.side-tool {
+  flex: none; background: none; border: none; padding: 4px; min-width: 23px; height: 23px; line-height: 1;
+  border-radius: 6px; color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center;
 }
-.cat-export .ic { width: 15px; height: 15px; }
-.cat-head:hover .cat-export, .cat-export:focus-visible { opacity: 1; }
-.cat-export:hover { background: var(--chip); color: var(--accent); }
-/* touch screens have no hover — keep it visible there */
-@media (hover: none) { .cat-export { opacity: .7; } }
+.side-tool .ic { width: 15px; height: 15px; }
+.side-tool:hover { background: var(--chip); color: var(--accent); }
+:is(.cat-head, .fold-head):is(:hover, :has(:focus-visible)) .side-tools { opacity: 1; }
+:is(.cat-head, .fold-head):is(:hover, :has(:focus-visible)) .cat-n { opacity: 0; }
+/* touch screens have no hover: there the tools stay in sight, beside the count */
+@media (hover: none) {
+  .side-tools { position: static; transform: none; opacity: .8; }
+  :is(.cat-head, .fold-head) .cat-n { opacity: 1 !important; }
+}
 .cat-label { margin: 0; }
 .cat-empty {
   font-family: var(--mono); font-size: 10px; color: var(--ink-3);
   border: 1px dashed var(--line-2); border-radius: 7px; padding: 6px 10px; margin: 2px 8px;
 }
-.person.dragging { opacity: 0.4; }
-.dropover { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px; }
+/* folders: a tag each (ui/folders.js). What is in one hangs from a thin line under its arrow */
+.fold {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 7px 8px;
+  border: none; background: none; border-radius: 8px; text-align: left;
+}
+button.fold:hover { background: var(--chip); }
+.fold.on { background: var(--accent-soft); }   /* closed, with the open person inside */
+.fold .chev { font-size: 14px; line-height: 1; width: 10px; flex: none; color: var(--ink-3); text-align: center; }
+.fold .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold .cat-n { font-family: var(--mono); font-size: 10px; color: var(--ink-3); transition: opacity .12s; }
+.fold input {
+  flex: 1; min-width: 0; padding: 2px 7px; margin: -3px 0; border: 1px solid var(--accent);
+  border-radius: 6px; background: var(--bg); outline: none;
+}
+.fold-ic { width: 19px; height: 15px; flex: none; fill: currentColor; color: var(--ink-3); }
+.fold-body { margin: 0 0 4px 12px; padding-left: 6px; border-left: 1px solid var(--line-2); }
+.add-section.fold-new { padding: 4px 8px 8px; }
+.pill .fold-ic { display: inline-block; width: 13px; height: 10px; margin-right: 5px; color: inherit; }
+.head-chips { display: contents; }
+
+/* the menu of a row in the sidebar: a right-click, or ⋯ */
+.person, .fold { -webkit-user-select: none; user-select: none; }   /* a right-click would mark the word under it */
+.menu {
+  position: fixed; z-index: 45; min-width: 172px; max-width: 280px; max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 5px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; outline: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .12), 0 14px 34px rgba(0, 0, 0, .24);
+}
+.menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px;
+  background: none; text-align: left; font-size: 13.5px;
+}
+.menu button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button:focus { background: var(--accent-soft); outline: none; }
+.menu .sec { font-weight: 600; }
+.menu .fold-ic { width: 16px; height: 13px; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
+@media (hover: none) { .menu button { padding-top: 11px; padding-bottom: 11px; font-size: 15px; } }
+
+.person.dragging, .fold.dragging { opacity: 0.4; }
+.dropover, .held { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px; }   /* held: its menu is open */
+.dropabove { box-shadow: 0 -2px 0 var(--accent); }   /* it lands above this row */
 .tagrow { display: flex; gap: 4px; flex: none; }
 .tagchip {
   font-family: var(--mono); font-size: 9px; letter-spacing: .04em;
@@ -574,6 +618,7 @@ pre.codeblock {
   flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--line-2);
   border-radius: 7px; background: var(--bg); outline: none; font-size: 13px;
 }
+@media (max-width: 760px) { .add-section input { font-size: 16px; } }   /* under 16px, iOS zooms the page on focus */
 .btn.ghost { border-style: dashed; color: var(--ink-3); }
 .btn.ghost:hover { color: var(--accent); }
 
@@ -914,11 +959,13 @@ td.dim, .dim { color: var(--ink-3); font-size: 11px; }
 }
 
 .toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 28px);
   background: var(--ink); color: var(--bg); border-radius: 9px;
   padding: 8px 16px; font-size: 13px; z-index: 60; opacity: 0;
   transition: opacity .2s; pointer-events: none;   /* seen or not, a press goes to what is under it */
 }
+.toast button { margin: -8px -10px -8px 4px; padding: 8px 10px; border: 0; background: none; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.toast.show button { pointer-events: auto; }
 .toast.show { opacity: 1; }
 
 /* ————— the Sky page (#/sky): a planetarium, edge to edge ————— */

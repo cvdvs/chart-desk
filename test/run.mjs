@@ -300,7 +300,7 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 // ————— 6b · Chara Dasha anchoring + the profile store (audit 2026-08-11) —————
 {
   const { charaDasha } = await import('../lib/atlas/jaimini.mjs');
-  const { saveProfile, deleteProfile, getProfile } = await import('../lib/profiles.mjs');
+  const { saveProfile, deleteProfile, restoreProfile, getProfile } = await import('../lib/profiles.mjs');
 
   // The timeline must start on the LOCAL civil birth date. It used to be built
   // from the UT instant's calendar fields, so any birth that crosses the UTC
@@ -412,11 +412,18 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     saveProfile({ name: 'ZZ Durability QA', slug, birth: { ...qb, time: '02:00' } });
     const hist = readdirSync(join(ROOT_DIR, 'data/history')).filter((f) => f.startsWith(`${slug}--`));
     ok(hist.length >= 1, 'durability: a save keeps the version it replaced');
-    deleteProfile(slug);
+    const inTrash = () => readdirSync(join(ROOT_DIR, 'data/trash')).filter((f) => f.startsWith(`${slug}--`));
+    const there = join(ROOT_DIR, 'data/profiles', `${slug}.json`), was = readFileSync(there, 'utf8'), file = deleteProfile(slug);
     ok(getProfile(slug) === null, 'durability: delete removes it from the desk');
-    const trashed = readdirSync(join(ROOT_DIR, 'data/trash')).filter((f) => f.startsWith(`${slug}--`));
-    ok(trashed.length === 1, 'durability: delete is recoverable from data/trash');
-    for (const f of trashed) rmSync(join(ROOT_DIR, 'data/trash', f));
+    ok(inTrash().join() === file && deleteProfile(slug) === null, 'durability: delete is recoverable from data/trash, and says under which name');
+    const back = restoreProfile(file);
+    ok(back?.slug === slug && readFileSync(there, 'utf8') === was && !inTrash().length, 'durability: restore puts the same file back');
+    const again = deleteProfile(slug), refused = (f) => { try { restoreProfile(f); return 200; } catch (e) { return e.status; } };
+    ok([`../trash/${again}`, `../profiles/${slug}.json`, `${slug}.json`, 'nobody--2027-01-02T10-00-00-000Z.json', '', null, undefined, {}].every((f) => refused(f) === 404), 'durability: restore takes only a file of the trash');
+    saveProfile({ name: 'ZZ Durability QA', slug, birth: qb, notes: 'someone new' }, { isNew: true });
+    ok(refused(again) === 409 && getProfile(slug).notes === 'someone new' && inTrash().join() === again, 'durability: and writes over nobody with the same name');
+    deleteProfile(slug);
+    for (const f of inTrash()) rmSync(join(ROOT_DIR, 'data/trash', f));
     for (const f of hist) rmSync(join(ROOT_DIR, 'data/history', f));
   }
 
@@ -1592,6 +1599,29 @@ const ROOT_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
     'on a date: a planet that has barely moved since the birth is no return, thirty years on it is');
 }
 
+// ————— 6n · the sidebar's folders: a folder is someone's first tag, "family/cousins" a folder in a folder —————
+{
+  const T = await import('../ui/folders.js'), tagged = (...tags) => ({ tags });
+  ok([tagged('friend', 'work'), tagged(), {}].map(T.folderOf).join() === 'friend,,', 'folders: the first tag is the folder; without a tag, in none');
+  ok(T.foldersOf([tagged('b'), tagged('a/x'), tagged('b', 'z')], ['c', 'b']).join() === 'c,b,a,a/x', 'folders: the ones a section keeps, then those its people bring, each after the one it is in');
+  ok(T.renamed(['family', 'family/cousins', 'familyfriend'], 'family', 'kin').join() === 'kin,kin/cousins,familyfriend' && T.renamed(['family', 'family/cousins'], 'family', '').join() === 'cousins'
+    && T.renamed(['family/cousins', 'family/cousins/north'], 'family/cousins', 'family').join() === 'family,family/north', 'folders: a new name reaches what is inside, never a name that only starts the same; a removed one leaves its insides one level up');
+  ok(T.placed(['a', 'b', 'c'], ['d', 'd/e'], 'b').join() === 'a,d,d/e,b,c' && T.placed(['a', 'b'], ['c']).join() === 'a,b,c', 'folders: put above another, or at the end');
+  ok(T.tagsIn(tagged('friend', 'work'), 'family').join() === 'family,work' && T.tagsIn(tagged('family'), null).length === 0 && T.tagsIn({}, 'family').join() === 'family', 'folders: moving someone swaps the first tag and keeps the others');
+  const at = (order) => ({ order });
+  ok([[at(10), at(20)], [at(10)], [undefined, at(0)], [], [at(10), at(null)], [at(null)], [at(10), at(10)]].map((x) => String(T.orderBetween(...x))).join() === '15,20,-10,0,20,null,null', 'folders: a place between two neighbors, or none when the section has to be numbered again');
+  const { normTag, hasTag, listProfiles, getProfile } = await import('../lib/profiles.mjs'), typed = ['Family', ' Family /  Big  Cousins/', '//', 'a//b', 'Mum’s side'];
+  ok(typed.map(normTag).join('|') === 'family|family/big cousins||a/b|mum’s side' && typed.every((t) => T.normTag(t) === normTag(t)), 'folders: the page and the server tidy a tag the same way');
+  ok(hasTag(tagged('x', 'family/cousins'), 'family') && hasTag(tagged('family/cousins'), 'Family / Cousins') && !hasTag(tagged('family'), 'family/cousins') && !hasTag(tagged('familyfriend'), 'family') && !hasTag({}, 'family') && !hasTag(tagged('family'), '/'),
+    'folders: someone in Cousins is family too');
+  // files written by hand
+  const slug = 'zz-by-hand-qa', file = join(ROOT_DIR, 'data/profiles', `${slug}.json`);
+  const read = (tags) => { writeFileSync(file, JSON.stringify({ slug, name: 'ZZ By Hand QA', tags })); return [getProfile(slug), listProfiles().find((p) => p.slug === slug)].map((p) => String(p.tags)).join('|'); };
+  const tidy = [['Family', ' family ', 'Work//Old'], 'family', null, undefined].map(read);
+  rmSync(file);
+  ok(tidy.join(' ') === 'family,work/old|family,work/old | | |', 'folders: a file written by hand is read with its tags tidied, and one without a list of them as having none');
+}
+
 // ————— 7 · API end-to-end on a throwaway port —————
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TEST_PORT = Number(process.env.CHARTDESK_TEST_PORT ?? 4799);
@@ -1628,9 +1658,15 @@ await new Promise((resolve) => {
       r = await j('/api/profiles/test-person-qa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Test Person QA', category: 'other' }) });
       ok(r.status === 200 && r.body.category === 'other', 'api: patch profile');
       r = await j('/api/profiles/test-person-qa', { method: 'DELETE' });
-      ok(r.status === 200, 'api: delete profile');
+      const gone = r.body.file, restore = (more) => j('/api/profiles/restore', { method: 'POST', headers: { 'Content-Type': 'application/json', ...more }, body: JSON.stringify({ file: gone }) });
+      ok(r.status === 200 && /^test-person-qa--.+\.json$/.test(gone), 'api: delete profile, and the name of its file in the trash');
       r = await j('/api/profiles/test-person-qa');
       ok(r.status === 404, 'api: deleted profile 404s');
+      const foreign = await restore({ Origin: 'https://evil.example.com' });
+      r = await restore();
+      const back = await j('/api/profiles/test-person-qa'), twice = await restore();
+      ok(foreign.status === 403 && r.status === 200 && back.body.birth?.time === '08:30' && back.body.category === 'other' && twice.status === 404 && twice.body.error, 'api: restore brings them back with everything, once, and not for another site');
+      await j('/api/profiles/test-person-qa', { method: 'DELETE' });
       r = await j('/api/cast/vedic.md?date=1990-03-15&time=06:30&lat=46.77&lon=23.6&tz=Europe/Bucharest&place=Cluj');
       ok(r.status === 200 && r.body.includes('Vimshottari'), 'api: ad-hoc cast md');
       // ————— bulk export: archive + research —————
@@ -1775,6 +1811,12 @@ await new Promise((resolve) => {
         `api: tags saved lowercase without duplicates, gender read from a plain word (${r.body.tags} · ${r.body.gender})`);
       r = await patch('tag-test-qa', { order: 31 });
       ok(r.status === 200 && r.body.gender === 'female' && r.body.tags.length === 2, 'api: a patch without gender or tags keeps both');
+      r = await patch('tag-test-qa', { tags: ['QA Kin / Cousins', 'beta'] });
+      const inKin = async (tag) => JSON.stringify((await j(`/api/research.csv?tag=${encodeURIComponent(tag)}&columns=moon.sign`)).body).includes('Tag Test QA'), tagsNow = Object.fromEntries((await j('/api/dashboard')).body.totals.tags.map((t) => [t.key, t.count]));
+      ok(r.body.tags.join() === 'qa kin/cousins,beta' && await inKin('QA Kin') && await inKin('qa kin/cousins') && !(await inKin('cousins')) && tagsNow['qa kin'] === 1 && tagsNow['qa kin/cousins'] === 1,
+        'api: a folder in a folder is found by its own name and by the one it is in');
+      r = await j('/folders.js');
+      ok(r.status === 200, 'api: the page gets the folder rules');
       r = await patch('tag-test-qa', { gender: 'robot' });
       ok(r.status === 400 && /want female, male or nonbinary/.test(r.body.error), 'api: an unknown gender is a 400, not a 500');
       r = await j('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Gender Test QA', gender: 'M', category: 'research', birth: { date: '1987-03-03', time: '12:00', lat: 40, lon: -83, tz: 'America/New_York', place: 'Ohio' } }) });
@@ -1982,6 +2024,8 @@ await new Promise((resolve) => {
       ok(r.status === 400, 'api: wheel without birth time 400s');
       r = await j('/api/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'QA Section' }) });
       ok(r.status === 201 && r.body.some((c) => c.key === 'qa-section'), 'api: add section');
+      r = await j('/api/categories', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.body.map((c) => (c.key === 'qa-section' ? { ...c, folders: ['Kin', 'kin / Cousins', 'kin', ''] } : c))) });
+      ok(r.body.find((c) => c.key === 'qa-section').folders.join() === 'kin,kin/cousins' && (await j('/api/categories')).body.find((c) => c.key === 'qa-section').folders.length === 2, 'api: a section keeps its folders, tidied');
       r = await j('/api/dashboard');
       ok(r.status === 200 && r.body.totals.profiles > 0 && Array.isArray(r.body.distributions.lagnaSigns) && Array.isArray(r.body.upcomingTransitions), 'api: dashboard');
       r = await j('/api/profiles/river-okafor/matrix');

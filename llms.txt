@@ -21,11 +21,19 @@ POST   /api/profiles                       create — body: { name, gender?, cat
                                            gender: 'female' | 'male' | 'nonbinary', or ''/null to
                                            clear (plain words like 'woman' or 'M' are read too;
                                            anything else is a 400). Tags are saved lowercase,
-                                           single-spaced and without duplicates.
+                                           single-spaced and without duplicates. The first tag is
+                                           the person's folder in the sidebar; "family/cousins" is
+                                           the folder Cousins inside Family, and counts as family
+                                           wherever a tag is asked for (?tag=family).
 GET    /api/profiles/:slug                 the stored profile
 PATCH  /api/profiles/:slug                 update (same body, partial ok)
-DELETE /api/profiles/:slug                 remove (recoverable — moved to data/trash)
-GET    /api/categories                     [{key,label,order}] — PUT replaces, POST {label} adds one
+DELETE /api/profiles/:slug                 remove: the file moves to data/trash, and the answer's `file`
+                                           is its name there
+POST   /api/profiles/restore               { file } from that answer: back as they were (409 when the
+                                           name is taken by now)
+GET    /api/categories                     [{key,label,order,folders?}] — PUT replaces, POST {label}
+                                           adds one. folders: that section's folders in order, with
+                                           the empty ones; a tag missing there still shows as one
 GET    /api/dashboard                      desk stats: totals per category, recently added,
                                            lagna/moon/sun/HD-type distributions, running
                                            mahadashas, upcoming MD/AD changes (12 months)

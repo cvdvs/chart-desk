@@ -1,4 +1,6 @@
 // Chart Desk UI — vanilla JS, no build step. Talks to the local API.
+import { colorOf, folderOf, foldersOf, leafOf, normTag, orderBetween, parentOf, placed, renamed, tagsIn, within } from './folders.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -26,9 +28,10 @@ const apiText = async (path) => {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`);
   return r.text();
 };
-const toast = (msg, ms = 1900) => {
+const toast = (msg, ms = 1900, undo = null) => {
   const t = $('#toast');
   t.textContent = msg;
+  if (undo) t.append(h('button', { onclick: () => { t.classList.remove('show'); undo(); } }, 'Undo'));
   t.classList.add('show');
   clearTimeout(t._t);
   t._t = setTimeout(() => t.classList.remove('show'), ms);
@@ -291,8 +294,9 @@ async function exportPDF(mdUrl, imgUrl, filename, headerLines, mdText = null) {
 }
 
 // ————— sidebar —————
+async function fetchPeople() { [S.profiles, S.cats] = await Promise.all([api('/api/profiles'), api('/api/categories')]); }
 async function loadProfiles() {
-  [S.profiles, S.cats] = await Promise.all([api('/api/profiles'), api('/api/categories')]);
+  await fetchPeople();
   renderSidebar();
 }
 function collapsedSet() { return new Set(store.get('cd-collapsed', [])); }
@@ -519,23 +523,25 @@ async function importModal() {
   $('#modal-root').append(modal);
 }
 
+/** The people of a section; '_other' = those whose section is gone */
+const peopleIn = (key) => S.profiles.filter((p) => (key === '_other' ? !S.cats.some((c) => c.key === p.category) : p.category === key));
+const foldersIn = (key) => foldersOf(peopleIn(key), S.cats.find((c) => c.key === key)?.folders);
+
 function renderSidebar() {
   const list = $('#plist');
   list.innerHTML = '';
   const q = S.filter.toLowerCase();
   const match = (p) => !q || p.name.toLowerCase().includes(q) || (p.tags ?? []).some((t) => t.toLowerCase().includes(q));
-  const cats = [...S.cats].sort((a, b) => a.order - b.order);
   const collapsed = collapsedSet();
-  const known = new Set(cats.map((c) => c.key));
-  const groups = [...cats.map((c) => ({ ...c, people: S.profiles.filter((p) => p.category === c.key) })),
-    { key: '_other', label: 'Uncategorized', people: S.profiles.filter((p) => !known.has(p.category)) }];
+  const groups = [...[...S.cats].sort((a, b) => a.order - b.order), { key: '_other', label: 'Uncategorized' }]
+    .map((c) => ({ ...c, people: peopleIn(c.key) }));
 
   for (const g of groups) {
     const people = g.people.filter(match);
     if (!people.length && g.key === '_other') continue;
     const isCol = collapsed.has(g.key) && !q;
     const head = h('button', {
-      class: 'cat-label cat-toggle', 'data-cat': g.key,
+      class: 'cat-label cat-toggle', 'data-cat': g.key, 'aria-expanded': String(!isCol),
       onclick: () => {
         const c = collapsedSet();
         c.has(g.key) ? c.delete(g.key) : c.add(g.key);
@@ -543,18 +549,15 @@ function renderSidebar() {
         renderSidebar();
       },
     }, h('span', { class: 'chev' }, isCol ? '▸' : '▾'), `${g.label}`, h('span', { class: 'cat-n' }, String(g.people.length)));
-    wireDropTarget(head, g.key, null);
-    // a light export shortcut on the header row — opens the per-category popup
-    const exportBtn = g.people.length
-      ? h('button', {
-        class: 'cat-export', title: `Export ${g.label}`, 'aria-label': `Export ${g.label}`,
-        onclick: (e) => { e.stopPropagation(); categoryExportModal(g.key, g.label, g.people.length); },
-      }, downloadIcon())
-      : null;
-    list.append(h('div', { class: 'cat-head' }, head, exportBtn));
-    if (isCol) continue;
-    people.forEach((p) => list.append(personRow(p, g.key)));
-    if (!people.length) list.append(h('div', { class: 'cat-empty', 'data-cat': g.key }, 'drop people here'));
+    // onto a section's name: from a folder in it, out of that folder; from another section, in here with their tags as they are
+    dropHere(head, (d) => (d.slug ? { run: () => placePerson(d.slug, g.key, g.people.some((p) => p.slug === d.slug) ? null : undefined) }
+      : g.key === '_other' ? null : { run: () => moveFolder(d, { cat: g.key, path: leafOf(d.path) }, null) }));
+    const row = h('div', { class: 'cat-head' }, head, h('span', { class: 'side-tools' },
+      g.key !== '_other' ? h('button', { class: 'side-tool', title: `New folder in ${g.label}`, 'aria-label': `New folder in ${g.label}`, onclick: () => askFolder(row, g.key, '') }, folderPlusIcon()) : null,
+      // a light export shortcut on the header row — opens the per-category popup
+      g.people.length ? h('button', { class: 'side-tool', title: `Export ${g.label}`, 'aria-label': `Export ${g.label}`, onclick: () => categoryExportModal(g.key, g.label, g.people.length) }, downloadIcon()) : null));
+    list.append(row);
+    if (!isCol) list.append(...sectionRows(g, people, q));
   }
   if (!list.children.length) list.append(h('div', { class: 'cat-label' }, 'No matches'));
 
@@ -580,7 +583,175 @@ function renderSidebar() {
   list.append(addWrap);
 }
 
+// ————— folders (ui/folders.js has the rules: a folder is a tag) —————
+const closedFolders = () => new Set(store.get('cd-folders-closed', []));   // open until you close them, like the sections
+const folderName = (path) => cap(leafOf(path));
+
+// A small folder in its people's color. The front leans forward when it is open.
+function folderIcon(color, isOpen) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 16');
+  svg.setAttribute('class', 'fold-ic');
+  svg.setAttribute('aria-hidden', 'true');
+  if (color) svg.style.color = color;
+  svg.innerHTML = `<path opacity=".55" d="M1 3.2A2.2 2.2 0 0 1 3.2 1h3.6c.6 0 1.1.3 1.5.7L9.5 3h7.3A2.2 2.2 0 0 1 19 5.2v7.6a2.2 2.2 0 0 1-2.2 2.2H3.2A2.2 2.2 0 0 1 1 12.8z"/>`
+    + (isOpen ? '<path d="M4.9 7.2h13.7a1 1 0 0 1 1 1.3l-1.5 5.1a2 2 0 0 1-1.9 1.4H2.2a1 1 0 0 1-1-1.3l1.8-5.1a2 2 0 0 1 1.9-1.4z"/>'
+      : '<path d="M1 6.2h18v6.6a2.2 2.2 0 0 1-2.2 2.2H3.2A2.2 2.2 0 0 1 1 12.8z"/>');
+  return svg;
+}
+function folderPlusIcon() {
+  const svg = downloadIcon();
+  svg.innerHTML = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>';
+  return svg;
+}
+
+/** What is in a section: the folders, then the people in none */
+function sectionRows(g, people, q) {
+  const folders = foldersIn(g.key), closed = closedFolders(), sel = g.people.find((p) => p.slug === S.sel);
+  const inFolder = (path) => (p) => within(folderOf(p) ?? '', path);
+  const empty = (path) => {
+    const box = h('div', { class: 'cat-empty', 'data-cat': g.key }, 'drop people here');
+    dropHere(box, (d) => (d.slug ? { run: () => placePerson(d.slug, g.key, path || undefined) } : null));
+    return box;
+  };
+  const level = (path) => [   // '' = the section itself
+    ...folders.filter((f) => parentOf(f) === path).flatMap(folder),
+    ...people.filter((p) => (folderOf(p) ?? '') === path).map((p) => personRow(p, g.key))];
+  const folder = (path) => {
+    const all = g.people.filter(inFolder(path));
+    if (q && !people.some(inFolder(path))) return [];
+    const isOpen = !!q || !closed.has(`${g.key}/${path}`);
+    const rows = isOpen ? level(path) : [];
+    return [folderHead(g, path, all, isOpen, !isOpen && sel && inFolder(path)(sel)),
+      isOpen ? h('div', { class: 'fold-body' }, rows.length ? rows : empty(path)) : null].filter(Boolean);
+  };
+  const rows = level('');
+  return rows.length ? rows : [empty('')];
+}
+
+/** A folder's row, with its tools in the menu behind ⋯ (or a right-click) */
+function folderHead(g, path, all, isOpen, holdsOpenPerson) {
+  const key = `${g.key}/${path}`, name = folderName(path);
+  const icon = folderIcon(colorOf(all), isOpen), chev = h('span', { class: 'chev' }, isOpen ? '▾' : '▸');
+  const toggle = h('button', {
+    class: 'fold' + (holdsOpenPerson ? ' on' : ''), 'data-folder': key, 'aria-expanded': String(isOpen), draggable: 'true',
+    onclick: () => {
+      const c = closedFolders();
+      c.has(key) ? c.delete(key) : c.add(key);
+      store.set('cd-folders-closed', [...c]);
+      renderSidebar();
+      $(`#plist [data-folder="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });   // the list was drawn again: the keyboard stays on this row
+    },
+  }, chev, icon, h('span', { class: 'nm' }, name), h('span', { class: 'cat-n' }, String(all.length)));
+  dragFrom(toggle, { cat: g.key, path });
+  dropHere(toggle, (d, above) => {
+    if (d.slug) return { run: () => placePerson(d.slug, g.key, path) };
+    if (g.key === '_other' || (d.cat === g.key && within(path, d.path))) return null;   // not into itself
+    const into = above ? parentOf(path) : path;
+    return { above, run: () => moveFolder(d, { cat: g.key, path: into ? `${into}/${leafOf(d.path)}` : leafOf(d.path) }, above ? path : null) };
+  });
+
+  const rename = () => {
+    const inp = h('input', { type: 'text', value: name, maxlength: '60', 'aria-label': 'Folder name' });
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const to = normTag(inp.value), up = parentOf(path);
+      if (save && to && to !== leafOf(path)) moveFolder({ cat: g.key, path }, { cat: g.key, path: up ? `${up}/${to}` : to });
+      else renderSidebar();
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+    inp.addEventListener('blur', () => { if (document.hasFocus()) finish(true); });   // another app in front is not a yes
+    toggle.replaceWith(h('div', { class: 'fold' }, chev, icon, inp));
+    more.remove();
+    inp.focus(); inp.select();
+  };
+  const more = h('button', { class: 'side-tool', title: 'Rename, new folder inside, or remove', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu' }, '⋯');
+  const head = h('div', { class: 'fold-head' }, toggle, h('span', { class: 'side-tools' }, more));
+  menuOn(toggle, () => [
+    { label: 'Rename', run: rename },
+    g.key !== '_other' ? { label: 'New folder inside', run: () => askFolder(head, g.key, path) } : null,
+    { label: 'Remove', apart: true, run: () => removeFolder(g, path) },
+  ], more);
+  return h('div', { class: 'fold-wrap' }, head);
+}
+
+/** A row to type a new folder's name in, right under where it was asked for */
+function askFolder(after, cat, parent) {
+  const list = $('#plist');
+  list.querySelector('.fold-new')?.remove();
+  const inp = h('input', { type: 'text', placeholder: parent ? `New folder in ${folderName(parent)}…` : 'Folder name…', maxlength: '60', 'aria-label': 'Folder name' });
+  const add = async () => {
+    const name = normTag(inp.value), path = parent ? `${parent}/${name}` : name;
+    if (!name) return;
+    if (foldersIn(cat).includes(path)) return toast(`“${folderName(path)}” is already there`);
+    await changePeople(async () => {
+      await keepFolders({ [cat]: [...foldersIn(cat), path] });
+      store.set('cd-folders-closed', [...closedFolders()].filter((k) => !within(`${cat}/${path}`, k)));   // in sight, with the ones it is in
+      store.set('cd-collapsed', [...collapsedSet()].filter((k) => k !== cat));
+    });
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); if (e.key === 'Escape') row.remove(); });
+  const row = h('div', { class: 'add-section fold-new' }, inp, h('button', { class: 'btn sm primary', onclick: add }, 'Add'));
+  after.after(row);
+  inp.focus();
+}
+
+const patchPerson = (p, body) => api(`/api/profiles/${p.slug}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+/** Save these sections' folders in this order. A folder stays when the last person leaves it */
+async function keepFolders(lists) {
+  const cats = await api('/api/categories');
+  const next = cats.map((c) => (lists[c.key] ? { ...c, folders: lists[c.key] } : c));
+  if (JSON.stringify(next) === JSON.stringify(cats)) return;
+  await api('/api/categories', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+}
+
+/**
+ * Change folders or who is in them, starting from what is saved now: this page may have been open for days, and the
+ * phone may have changed something since. Then draw the list again, the open person's section and tags above their chart,
+ * and the dashboard, which counts them.
+ */
+async function changePeople(work) {
+  try { await fetchPeople(); await work(); } catch (e) { toast(e.message); }
+  await loadProfiles().catch(() => {});
+  const p = S.profiles.find((x) => x.slug === S.sel);
+  if (p) $('#main .head-chips')?.replaceChildren(...headChips(p));
+  redrawHome();
+}
+const redrawHome = () => { if (!S.sel && $('#main .dash-head')) showHome(); };   // only when it is the page that's open
+const headChips = (p) => [h('span', { class: 'chip' }, S.cats.find((c) => c.key === p.category)?.label ?? p.category),
+  ...(p.tags ?? []).map((t) => h('span', { class: 'chip tag' }, t))];
+
+/** A folder and everyone in it, somewhere else or under another name. before: the folder it lands above, null = the end, undefined = where it is */
+const moveFolder = (from, to, before) => changePeople(async () => {
+  const same = from.cat === to.cat, was = foldersIn(from.cat), people = peopleIn(from.cat).filter((p) => within(folderOf(p) ?? '', from.path));
+  const call = (paths) => renamed(paths, from.path, to.path), name = folderName(to.path);
+  if (!(same && from.path === to.path) && foldersIn(to.cat).includes(to.path) && !confirm(`There is already a folder “${name}” there. Put ${folderName(from.path)} in it?`)) return;
+  const moving = call(was.filter((p) => within(p, from.path))), left = was.filter((p) => !within(p, from.path));
+  // under another name in the same section, whoever has it as a second tag follows too
+  await Promise.all((same ? peopleIn(from.cat) : people).map((p) => {
+    const tags = call(p.tags ?? []);
+    return same && String(tags) === String(p.tags ?? []) ? null : patchPerson(p, { tags, ...(same ? {} : { category: to.cat }) });
+  }).filter(Boolean));
+  await keepFolders(same ? { [to.cat]: before === undefined ? call(was) : placed(left, moving, before) } : { [from.cat]: left, [to.cat]: placed(foldersIn(to.cat), moving, before) });
+  store.set('cd-folders-closed', renamed([...closedFolders()], `${from.cat}/${from.path}`, `${to.cat}/${to.path}`));
+  const around = parentOf(to.path);
+  if (!same || parentOf(from.path) !== around) toast(`${name} is in ${around ? folderName(around) : S.cats.find((c) => c.key === to.cat).label}`);
+});
+
+/** The folder goes, its people stay: in the folder around it, or in none */
+const removeFolder = (g, path) => changePeople(async () => {
+  const up = parentOf(path), people = peopleIn(g.key).filter((p) => within(folderOf(p) ?? '', path)), n = people.length;
+  const stay = `${n === 1 ? 'The person in it stays' : `The ${n} people in it stay`} in ${up ? folderName(up) : `${g.label}, without the tag “${leafOf(path)}”`}.`;
+  if (n && !confirm(`Remove the folder “${folderName(path)}”? ${stay}`)) return;
+  await Promise.all(people.map((p) => patchPerson(p, { tags: [...renamed([folderOf(p)], path, up), ...p.tags.slice(1)] })));
+  await keepFolders({ [g.key]: renamed(foldersIn(g.key), path, up) });
+});
+
 function personRow(p, catKey) {
+  const inFolder = folderOf(p);   // the folder says the first tag already
   const row = h('button', {
     class: 'person' + (S.sel === p.slug ? ' on' : ''),
     draggable: 'true',
@@ -590,50 +761,152 @@ function personRow(p, catKey) {
     avatarSVG(p),
     h('span', { class: 'nm' }, p.name),
     h('span', { class: 'tagrow' },
-      (p.tags ?? []).slice(0, 2).map((t) => h('span', { class: 'tagchip' }, t))),
+      (p.tags ?? []).slice(inFolder ? 1 : 0, inFolder ? 3 : 2).map((t) => h('span', { class: 'tagchip', title: t }, leafOf(t)))),
   );
-  row.addEventListener('dragstart', (e) => {
-    e.dataTransfer.setData('text/plain', p.slug);
-    e.dataTransfer.effectAllowed = 'move';
-    row.classList.add('dragging');
-  });
-  row.addEventListener('dragend', () => row.classList.remove('dragging'));
-  wireDropTarget(row, catKey, p.slug);
+  dragFrom(row, { slug: p.slug });
+  dropHere(row, (d) => (d.slug && d.slug !== p.slug ? { above: true, run: () => placePerson(d.slug, catKey, inFolder, p.slug) } : null));
+  menuOn(row, () => [
+    { label: 'Edit', run: () => personModal(p) },
+    { label: 'Move to…', more: () => places(p) },
+    { label: 'Remove', apart: true, run: () => removePerson(p.slug) },
+  ]);
   return row;
 }
 
-function wireDropTarget(el, catKey, beforeSlug) {
-  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('dropover'); });
-  el.addEventListener('dragleave', () => el.classList.remove('dropover'));
-  el.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    el.classList.remove('dropover');
-    const slug = e.dataTransfer.getData('text/plain');
-    if (!slug || slug === beforeSlug) return;
-    await reorderProfile(slug, catKey, beforeSlug);
+/** Every section and folder, for Move to…: the same places a drag can reach */
+const places = (p) => [...S.cats].sort((a, b) => a.order - b.order).flatMap((c) => {
+  const here = p.category === c.key, folders = foldersIn(c.key);
+  const inside = (up) => folders.filter((f) => parentOf(f) === up).flatMap((f) => [f, ...inside(f)]);
+  return [{ label: c.label, section: true, on: here && !folderOf(p), run: () => placePerson(p.slug, c.key, here ? null : undefined) },
+    ...inside('').map((f) => ({
+      label: folderName(f), deep: f.split('/').length, icon: folderIcon(colorOf(peopleIn(c.key).filter((x) => within(folderOf(x) ?? '', f))), false),
+      on: here && folderOf(p) === f, run: () => placePerson(p.slug, c.key, f),
+    }))];
+});
+
+/** Someone leaves the desk, after a question. Undo brings them back as they were, and to the page that was open. True = they are gone */
+async function removePerson(slug) {
+  let gone = null;
+  await changePeople(async () => {
+    const p = S.profiles.find((x) => x.slug === slug);
+    if (!p || !confirm(`Remove ${p.name}? Their notes and journal go with them. You can undo it right after.`)) return;
+    await keepFolders({ [p.category]: foldersIn(p.category) });   // their folder stays, even empty
+    const typed = () => [...unsaved.values()].filter((n) => n.slug === slug);
+    await Promise.all(typed().map(sendNote));
+    gone = { ...await api(`/api/profiles/${slug}`, { method: 'DELETE' }), name: p.name, page: S.sel === slug ? location.hash : null };
+    for (const n of typed()) { clearTimeout(n.timer); unsaved.delete(n.id); }   // what could not be saved stays in the browser, in case they come back
+  });
+  if (!gone) return false;
+  if (gone.page) location.hash = '';
+  toast(`${gone.name} is removed`, 10_000, () => changePeople(async () => {
+    await api('/api/profiles/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: gone.file }) });
+    if (gone.page) location.hash = gone.page;
+    toast(`${gone.name} is back`);
+  }));
+  return true;
+}
+
+// ————— the menu of a row: a right-click, or its ⋯ —————
+let shutMenu = () => {};
+/** rows() → [{ label, run } or { label, more: () => rows }, …]. apart: a line above it, on: where they are now */
+function menuOn(el, rows, button = null) {
+  const open = (x, y, list) => {
+    shutMenu();
+    const back = document.activeElement, gone = new AbortController(), { signal } = gone;
+    const menu = h('div', { class: 'menu', role: 'menu', tabindex: '-1' }, list.filter(Boolean).map((r) => [
+      r.apart ? h('hr') : null,
+      h('button', {
+        role: 'menuitem', class: r.section ? 'sec' : '', ...(r.deep ? { style: `padding-left:${10 + r.deep * 14}px` } : {}), ...(r.on ? { 'aria-current': 'true' } : {}),
+        onclick: () => { shutMenu(); if (r.more) open(x, y, r.more()); else if (!r.on) r.run(); },
+        onpointermove: (e) => e.currentTarget.focus({ preventScroll: true }), onpointerleave: () => menu.focus({ preventScroll: true }),   // one row lit, by the mouse or the arrows
+      }, r.icon, h('span', {}, r.label), r.on ? '✓' : null),
+    ]));
+    shutMenu = () => {
+      shutMenu = () => {};
+      gone.abort();
+      el.classList.remove('held');
+      if (menu.contains(document.activeElement)) back.focus({ preventScroll: true });
+      menu.remove();
+    };
+    const away = (e) => { if (!(e.target instanceof Node) || !(menu.contains(e.target) || button?.contains(e.target))) shutMenu(); };
+    document.addEventListener('pointerdown', away, { capture: true, signal });
+    for (const what of ['blur', 'resize']) window.addEventListener(what, away, { signal });
+    // the list holds still under it: two fingers on a trackpad rarely press without sliding a little
+    document.addEventListener('wheel', (e) => { if (!menu.contains(e.target)) e.preventDefault(); }, { passive: false, signal });
+    menu.addEventListener('contextmenu', (e) => e.preventDefault());
+    menu.addEventListener('keydown', (e) => {
+      const all = [...menu.querySelectorAll('button')], at = all.indexOf(document.activeElement);
+      const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at < 0 ? all.length : at) - 1 }[e.key];
+      if (to !== undefined) { e.preventDefault(); all.at(to).focus(); }
+      if (e.key === 'Escape' || e.key === 'Tab') shutMenu();
+    });
+    el.classList.add('held');
+    document.body.append(menu);
+    menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
+    menu.focus({ preventScroll: true });
+  };
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); open(e.clientX, e.clientY, rows()); });
+  // on a Mac, Control and a press is a right-click too; Safari's engine sends the press along with it
+  el.addEventListener('click', (e) => { if (e.ctrlKey && el.classList.contains('held')) e.stopImmediatePropagation(); }, true);
+  button?.addEventListener('click', () => {
+    if (el.classList.contains('held')) return shutMenu();
+    const r = button.getBoundingClientRect();
+    open(r.left, r.bottom + 4, rows());
   });
 }
 
-// move `slug` into catKey, placed before `beforeSlug` (or at the end),
-// then renumber the category's order fields
-async function reorderProfile(slug, catKey, beforeSlug) {
+// ————— dragging: a person into a folder or a section, or above another person; a folder into a folder, above one, or onto a section —————
+let dragged = null;   // { slug } a person, or { cat, path } a folder
+function dragFrom(el, what) {
+  el.addEventListener('dragstart', (e) => {
+    dragged = what;
+    e.dataTransfer.setData('text/plain', what.slug ?? folderName(what.path));
+    e.dataTransfer.effectAllowed = 'move';
+    el.classList.add('dragging');
+  });
+  el.addEventListener('dragend', () => { dragged = null; el.classList.remove('dragging'); });
+}
+/** take(what is dragged, over the top edge?) → { run, above? }, or null when it can't go here. above: it lands over this row, not in it */
+function dropHere(el, take) {
+  const clear = () => el.classList.remove('dropover', 'dropabove');
+  const ask = (e) => { const r = el.getBoundingClientRect(); return dragged && take(dragged, e.clientY < r.top + r.height * 0.3); };
+  el.addEventListener('dragover', (e) => {
+    const go = ask(e);
+    clear();
+    if (!go) return;
+    e.preventDefault();
+    el.classList.add(go.above ? 'dropabove' : 'dropover');
+  });
+  el.addEventListener('dragleave', clear);
+  el.addEventListener('drop', (e) => {
+    const go = ask(e);
+    clear(); dragged = null;
+    if (go) { e.preventDefault(); go.run(); }
+  });
+}
+
+/**
+ * Put someone in a section, before `beforeSlug` or at its end.
+ * folder: the one they go in, null = none, undefined = their tags stay as they are
+ */
+const placePerson = (slug, catKey, folder, beforeSlug = null) => changePeople(async () => {
   const moving = S.profiles.find((p) => p.slug === slug);
   if (!moving) return;
+  const had = moving.tags ?? [], tags = folder === undefined || folder === folderOf(moving) ? had : tagsIn(moving, folder);
+  const moves = moving.category !== catKey || String(tags) !== String(had), changes = moves ? { category: catKey, tags } : {};
   const siblings = S.profiles.filter((p) => p.category === catKey && p.slug !== slug);
-  const idx = beforeSlug ? siblings.findIndex((p) => p.slug === beforeSlug) : siblings.length;
-  siblings.splice(idx < 0 ? siblings.length : idx, 0, moving);
-  try {
-    await Promise.all(siblings.map((p, i) => {
-      const needsCat = p.slug === slug && moving.category !== catKey;
-      if (!needsCat && p.order === i * 10) return null;
-      return api(`/api/profiles/${p.slug}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order: i * 10, ...(p.slug === slug ? { category: catKey } : {}) }),
-      });
-    }).filter(Boolean));
-    await loadProfiles();
-  } catch (e) { toast(e.message); }
-}
+  let idx = siblings.findIndex((p) => p.slug === beforeSlug);
+  if (idx < 0) idx = siblings.length;
+  siblings.splice(idx, 0, moving);
+  const order = orderBetween(siblings[idx - 1], siblings[idx + 1]);
+  if (moves) await keepFolders({ [moving.category]: foldersIn(moving.category) });   // the folder they leave stays, even empty
+  if (order !== null) await patchPerson(moving, { order, ...changes });
+  else await Promise.all(siblings.map((p, i) => (p === moving ? patchPerson(p, { order: i * 10, ...changes })
+    : p.order === i * 10 ? null : patchPerson(p, { order: i * 10 }))).filter(Boolean));
+  const now = folderOf({ tags });
+  if (moves) toast(`${moving.name} is in ${now ? folderName(now) : S.cats.find((c) => c.key === catKey)?.label ?? 'Uncategorized'}`);
+});
 
 // ————— router —————
 window.addEventListener('hashchange', route);
@@ -1182,8 +1455,7 @@ async function showProfile(slug) {
         h('p', { class: 'birthline' },
           `${b.date}${b.timeUnknown ? ' · time unknown (noon cast)' : ' · ' + b.time} · ${b.place ?? b.lat + ', ' + b.lon} · ${b.tz}`),
       ),
-      h('span', { class: 'chip' }, p.categoryLabel ?? p.category),
-      ...(p.tags ?? []).map((t) => h('span', { class: 'chip tag' }, t)),
+      h('span', { class: 'head-chips' }, headChips(p)),
       h('button', {
         class: 'btn sm', title: 'Recast now — updates the running dasha pointers in every view and export',
         onclick: () => { S.forceFresh = p.slug; showProfile(p.slug); },
@@ -2829,18 +3101,6 @@ function tabExport(pane, p) {
         h('pre', { class: 'codeblock' },
           `curl -s ${base}/api/profiles/${p.slug}/atlas.md\n` +
           `curl -s ${base}/llms.txt   # the full API`)),
-      h('div', { style: 'margin-top:14px;display:flex;gap:10px' },
-        h('button', {
-          class: 'btn danger', onclick: async () => {
-            if (!confirm(`Delete ${p.name}? Their file, with your notes and the journal, moves to Chart Desk’s data/trash.`)) return;
-            await api(`/api/profiles/${p.slug}`, { method: 'DELETE' });
-            // what was typed for them and not saved stays in the browser, in case they come back from the trash
-            for (const n of unsaved.values()) if (n.slug === p.slug) { clearTimeout(n.timer); unsaved.delete(n.id); }
-            toast('Deleted');
-            location.hash = '';
-            loadProfiles();
-          },
-        }, 'Delete profile')),
     ),
   );
 }
@@ -2901,7 +3161,7 @@ async function settingsModal() {
               try {
                 S.cats = await api('/api/categories', {
                   method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(cats.map((c, i) => ({ key: c.key, label: c.label.trim() || c.key, order: i + 1 }))),
+                  body: JSON.stringify(cats.map((c, i) => ({ ...c, label: c.label.trim() || c.key, order: i + 1 }))),
                 });
                 renderSidebar();
                 modal.remove();
@@ -3121,8 +3381,8 @@ async function personModal(existing = null) {
   genderSel.addEventListener('change', () => { st.gender = genderSel.value; });
 
   // tags: every tag already in use is a toggle, and a new one is typed once; all
-  // are kept lowercase and single-spaced, so "Family" and "family" stay one tag
-  const normTag = (t) => String(t).trim().replace(/\s+/g, ' ').toLowerCase();
+  // are kept lowercase and single-spaced, so "Family" and "family" stay one tag.
+  // The first one is the folder they sit in: it wears the small folder
   st.tags = [...new Set(st.tags.map(normTag).filter(Boolean))];
   const knownTags = [...new Set([...S.profiles.flatMap((x) => x.tags ?? []).map(normTag), ...st.tags])].filter(Boolean).sort();
   const tagPick = h('div', { class: 'tag-pick' });
@@ -3131,7 +3391,7 @@ async function personModal(existing = null) {
     ...knownTags.map((t) => h('button', {
       type: 'button', class: 'pill' + (st.tags.includes(t) ? ' on' : ''),
       onclick: () => { st.tags = st.tags.includes(t) ? st.tags.filter((x) => x !== t) : [...st.tags, t]; drawTags(); },
-    }, t)),
+    }, t === folderOf(st) ? folderIcon(null, false) : null, t)),
     newTag);
   const addTag = () => {
     const t = normTag(newTag.value);
@@ -3221,7 +3481,8 @@ async function personModal(existing = null) {
         h('div', { class: 'field' }, h('label', {}, 'Place of birth'),
           h('div', { class: 'city-box' }, cityInput, cityList), cityOk, manToggle, manRow),
       ),
-      h('div', { class: 'field' }, h('label', {}, 'Tags'), tagPick),
+      h('div', { class: 'field' }, h('label', {}, 'Tags'), tagPick,
+        h('div', { class: 'hint' }, 'The first tag is the folder in the sidebar. “family/cousins” is a folder inside Family.')),
       h('div', { class: 'field' }, h('label', {}, 'Avatar'),
         h('div', { class: 'avatar-preview' }, preview,
           h('div', { style: 'flex:1;display:grid;gap:9px' },
@@ -3234,6 +3495,7 @@ async function personModal(existing = null) {
       h('div', { class: 'field' }, h('label', {}, 'Notes'), notesInput),
       err,
       h('div', { class: 'modal-foot' },
+        isNew ? null : h('button', { class: 'btn danger', onclick: async () => { if (await removePerson(existing.slug)) close(); } }, 'Remove'),
         h('div', { class: 'right' },
           h('button', { class: 'btn', onclick: () => close() }, 'Cancel'),
           h('button', {
@@ -3252,9 +3514,10 @@ async function personModal(existing = null) {
                 close();
                 closeSide();                // on a phone the form was opened from there
                 await loadProfiles();
-                S.cast = null;              // birth data may have changed — force a recast (the showProfile cache is keyed on slug only)
-                location.hash = `#/p/${saved.slug}/vedic`;
-                route();
+                if (S.castSlug === saved.slug) S.cast = null;   // birth data may have changed — force a recast (the showProfile cache is keyed on slug only)
+                const theirs = isNew || S.sel === saved.slug;   // edited from the sidebar's menu, the page that is open stays, drawn with what changed
+                if (theirs) location.hash = `#/p/${saved.slug}/vedic`;
+                if (theirs || S.sel) route(); else redrawHome();
                 toast(isNew ? 'Person added' : 'Saved');
               } catch (ex) { say(ex.message); }
             },

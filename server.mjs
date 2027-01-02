@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { searchCities } from './lib/engine/geo.js';
 import { castAll, vargaView } from './lib/cast.mjs';
 import {
-  listProfiles, getProfile, saveProfile, deleteProfile, slugify,
-  categories, saveCategories, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
+  listProfiles, getProfile, saveProfile, deleteProfile, restoreProfile, slugify,
+  categories, saveCategories, hasTag, tagAndAbove, AVATAR_COLORS, AVATAR_GLYPHS, initialsOf,
   normTags, saveDashaNote, noteWasSaved,
 } from './lib/profiles.mjs';
 import { vedicMd, hdMd, matrixMd, atlasMd, dashasMd, tropicalMd } from './lib/md/format.mjs';
@@ -202,7 +202,7 @@ function selectCohort(q) {
   let profiles = listProfiles();
   if (slugs) profiles = profiles.filter((p) => slugs.includes(p.slug));
   if (category) profiles = profiles.filter((p) => p.category === category);
-  if (tag) profiles = profiles.filter((p) => (p.tags ?? []).includes(tag));
+  if (tag) profiles = profiles.filter((p) => hasTag(p, tag));
 
   const rows = [];
   const skipped = [];
@@ -447,7 +447,7 @@ function dashboardData({ category = null, tag = null } = {}) {
   const cats = categories();
   const all = listProfiles();
   const profiles = all.filter((p) =>
-    (!category || p.category === category) && (!tag || (p.tags ?? []).includes(tag)));
+    (!category || p.category === category) && (!tag || hasTag(p, tag)));
   const casts = [];
   for (const p of profiles) {
     try { casts.push({ p, c: cachedCast(p.birth) }); } catch { /* a broken record never takes the desk down */ }
@@ -505,7 +505,7 @@ function dashboardData({ category = null, tag = null } = {}) {
     .slice(0, 8);
 
   const lite = (p) => ({ slug: p.slug, name: p.name, category: p.category, avatar: p.avatar, tags: p.tags ?? [], created: p.created });
-  const tagCounts = rows(all.flatMap((p) => (p.tags ?? []).map((t) => ({ key: t }))));
+  const tagCounts = rows(all.flatMap((p) => [...new Set((p.tags ?? []).flatMap(tagAndAbove))].map((t) => ({ key: t }))));
 
   return {
     scope: { category, tag, count: profiles.length, of: all.length },
@@ -612,8 +612,7 @@ const server = createServer(async (req, res) => {
       if (req.method === 'PUT') {
         const list = await readBody(req);
         if (!Array.isArray(list)) return send(res, 400, { error: 'want an array of {key,label,order}' });
-        saveCategories(list);
-        return send(res, 200, list);
+        return send(res, 200, saveCategories(list));
       }
       if (req.method === 'POST') {
         const { label } = await readBody(req);
@@ -704,6 +703,11 @@ const server = createServer(async (req, res) => {
       return send(res, 201, p);
     }
 
+    // someone removed comes back as they were: { file } is what DELETE answered
+    if (path === '/api/profiles/restore' && req.method === 'POST') {
+      return send(res, 200, restoreProfile((await readBody(req)).file));
+    }
+
     // bulk import — add many people at once from scraped/collected details
     if (path === '/api/profiles/import' && req.method === 'POST') {
       const result = await importPeople(await readBody(req), cityFetcher);
@@ -720,7 +724,7 @@ const server = createServer(async (req, res) => {
       if (!view) {
         if (req.method === 'GET') return send(res, 200, profile);
         if (req.method === 'PATCH') return send(res, 200, saveProfile({ name: profile.name, ...(await readBody(req)), slug }));
-        if (req.method === 'DELETE') { deleteProfile(slug); return send(res, 200, { deleted: slug }); }
+        if (req.method === 'DELETE') return send(res, 200, { deleted: slug, file: deleteProfile(slug) });
       }
 
       // the dasha journal: one note per period, written on its own so two devices never overwrite each other's notes

@@ -2,6 +2,19 @@
 
 ## Next
 
+- **Folders in the sidebar**: inside each section people sit in folders, and a folder can hold
+  folders. The first tag someone has is their folder, so the tags you already use are your folders
+  now, open until you close them. `family/cousins` is a folder inside Family, and the dashboard's
+  tag filter and the exports find the cousins under `family` too. Drag people and folders where you
+  want them. The folder button on a section makes a new one; ⋯ on a folder renames it, adds one
+  inside or removes it.
+- **Right-click someone in the sidebar** to edit, move or remove them. On a phone, press Edit on
+  their page. Remove asks first and offers Undo, and the file waits in `data/trash` with its notes
+  and journal. It takes the place of Delete profile on the Export tab. If Remove does nothing in
+  your Mac window, run `mac/build.sh` again.
+- For scripts: `POST /api/profiles/restore` brings back someone who was removed, and `?tag=` finds
+  the folders inside a tag as well. Tags written by hand are tidied when a file is read, so
+  “Family” and “family” are one.
 - **Calculator**: what you type in the save dialog isn't lost when the page reloads, closes or
   crashes. The dialog opens again by itself with your words in it. Until you save or cancel, they
   wait in your browser, thirty days at most.

@@ -51,6 +51,10 @@ It is deliberately unbranded and utility-first: a workbench, not a product.
 - **Journal** — a person's life laid out along the Vimshottari dasha, period by period,
   with room for your own note on each. The notes stay in that person's file, and the
   versions you replace are kept in `data/history`.
+- **People in folders** — inside each section of the sidebar, and a folder can hold folders.
+  The first tag someone has is their folder: `family/cousins` is Cousins inside Family, and
+  a filter or an export for `family` finds the cousins too. Drag people where you want them,
+  or right-click someone to edit, move or remove them.
 - **Exports** — every view as Markdown or PDF, grouped the way the tabs are: the
   intake pack with everything, the Vedic charts, dashas, year and transits, the
   tropical natal chart, solar return and synastry, Human Design, Matrix, and
@@ -87,7 +91,7 @@ Markdown, and the Calculator reads the folders it makes, chapter by chapter.
 
 ## Screenshots
 
-The people in these screenshots are the two fictional samples that ship with the
+Everyone in these screenshots is invented. Two of them, River and Nadia, ship with the
 app.
 
 | | |
@@ -98,6 +102,8 @@ app.
 | Compatibility, on a date | What shares a value: your own books and notes first, then the dictionary |
 | ![The dashboard with the sky right now](docs/screenshots/dashboard.png) | ![The annual chart for one year, in dark mode](docs/screenshots/year.png) |
 | Dashboard, with every body's sign and how long it stays | The year: Varshaphal, its lagna and Muntha |
+| ![The sidebar: a folder inside a folder, and the menu a right-click opens](docs/screenshots/folders.png) | ![Move to, with every section and its folders, in dark mode](docs/screenshots/folders-move.png) |
+| People in folders, and what a right-click opens | Move to…, with every section and folder |
 | ![Transits on a date and the Sade Sati phases](docs/screenshots/transits.png) | ![Ashtakoota between two people: where the Moons agree and rub, and how long each birth time holds](docs/screenshots/compatibility.png) |
 | Transits on a date, and Sade Sati | Compatibility: where the two Moons agree and rub, both ways round |
 | ![Each person's lagna, Moon and Venus in the other's chart, D1 and D9, in dark mode](docs/screenshots/compatibility-charts.png) | ![The tropical wheel and positions](docs/screenshots/tropical.png) |
@@ -125,7 +131,7 @@ npm start
 ```
 
 Then open <http://127.0.0.1:4700>. Two fictional sample profiles are included so
-there is something to look at; delete them and add your own.
+there is something to look at; right-click one to remove it, and add your own.
 
 What is new in each version is in [CHANGELOG.md](CHANGELOG.md).
 

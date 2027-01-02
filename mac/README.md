@@ -59,7 +59,7 @@ clear the buttons. Injected here rather than added to `app.css`, so the browser
 and the phone are untouched.
 
 **Asks and picks files.** A `WKWebView` answers `confirm()` with no by itself and
-ignores file fields, so Delete and Add files would do nothing. The window shows the
+ignores file fields, so Remove and Add files would do nothing. The window shows the
 question and the file panel for them.
 
 **Lets the last words land.** Quitting takes the window away at once and the app 1.2
